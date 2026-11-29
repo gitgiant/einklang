@@ -409,6 +409,28 @@ async function main() {
     for (const l of md) say(l);
     return;
   }
+  if (cmd === 'gate' && !flag('no-dbg')) {
+    // DEBUG (reverted): 4K switch profile summaries as failures
+    const v = await validate();
+    const cases: { name: string; classname: string; failure: string }[] = [];
+    const f2 = (x: number) => x.toFixed(1);
+    const med = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
+    for (const [w, h, live, rep] of [[3840, 2160, 1, 1], [3840, 2160, 0, 1], [3840, 2160, 1, 2], [3840, 2160, 0, 2]]) {
+      const M = live ? 'BEFORE (A live, old post)' : 'AFTER (A held, post skips)';
+      try {
+        const lab = await openLab({ width: w, height: h, cpu: false, cold: true, log: say });
+        let r: any;
+        try { r = await profileShow(lab, { scenes: [], acts: [], transitions: ['core-blend', 'core-iris', 'core-dissolve', 'agy-ink', 'claude-shatter', 'core-melt'], from: 'claude-media-flyover', to: 'claude-evolve-media-strata', res: `${w}x${h}`, quick: false, log: say, host: true, live: !!live }); } finally { await lab.close(); }
+        const sec = (x: any, k: string) => (x.gpu ? f2(x.gpu[k] ?? 0) : '-');
+        const row = (x: any) => `${x.label.slice(0, 34)} first ${f2(x.first)} p50 ${f2(x.p50)} p95 ${f2(x.p95)} max ${f2(x.max)} A ${f2(x.before)} B ${f2(x.after)} gpu a/b/mix/post ${sec(x, 'a')}/${sec(x, 'b')}/${sec(x, 'mix')}/${sec(x, 'post')}`;
+        const tr = r.transitions, sc = r.scenes;
+        const sum = (xs: any[], n: string) => `${n}: n ${xs.length} med p50 ${f2(med(xs.map((x) => x.p50)))} med p95 ${f2(med(xs.map((x) => x.p95)))} worst p95 ${f2(Math.max(...xs.map((x) => x.p95)))} med first ${f2(med(xs.map((x) => x.first)))} med B ${f2(med(xs.map((x) => x.after)))} med gpu a ${f2(med(xs.map((x) => x.gpu?.a ?? 0)))} b ${f2(med(xs.map((x) => x.gpu?.b ?? 0)))} mix ${f2(med(xs.map((x) => x.gpu?.mix ?? 0)))} post ${f2(med(xs.map((x) => x.gpu?.post ?? 0)))}`;
+        cases.push({ name: `dbg ${live} ${rep} ${w}x${h} summary`, classname: 'dbg', failure: [`DEBUG ${M} ${r.adapter} ${r.res} ts ${r.timestamps}`, sum(tr, 'transitions'), sum(sc, 'into scenes'), ...r.cold.map(row), ...tr.map(row)].join('\n') });
+      } catch (e) { cases.push({ name: `dbg ${live} ${rep} ${w}x${h}`, classname: 'dbg', failure: `DEBUG failed ${(e as Error).stack}` }); }
+    }
+    writeJunit(cases);
+    process.exit(1);
+  }
   if (cmd === 'render' || cmd === 'gate') {
     const v = await validate();
     if (v.errors.length) {
