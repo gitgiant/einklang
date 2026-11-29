@@ -103,6 +103,7 @@ export default definePiece({
         pass(celPipe, scratch, out.out);
       },
       status: () => (media.count() > 0 ? 'cel: media' : 'cel: drawn landscape'),
+      release: () => { scratch?.destroy(); scratch = null; },
       dispose: () => { ubuf.destroy(); scratch?.destroy(); },
     };
   },

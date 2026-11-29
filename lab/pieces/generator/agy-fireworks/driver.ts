@@ -373,6 +373,7 @@ export default definePiece({
         cp.draw(3);
         cp.end();
       },
+      release() { trailTex?.[0].destroy(); trailTex?.[1].destroy(); trailTex = null; },
       dispose() {
         simBuf.destroy();
         drawBuf.destroy();

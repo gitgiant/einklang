@@ -137,6 +137,7 @@ export default definePiece({
         }
         pass(out.out.createView(), P.draw, cur ? BG.draw1 : BG.draw0);
       },
+      release: () => { for (const t of Object.values(T)) t.destroy(); T = {}; W = 0; },
       dispose: () => { for (const t of Object.values(T)) t.destroy(); dummy.destroy(); ubuf.destroy(); },
       status: () => `${W}x${H} fluid, ${DW}x${DH} dye`,
     };

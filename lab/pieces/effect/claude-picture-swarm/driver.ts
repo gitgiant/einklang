@@ -159,6 +159,7 @@ export default definePiece({
         const rr = enc.beginRenderPass({ colorAttachments: [{ view: out.out.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
         rr.setPipeline(resolveP); rr.setBindGroup(0, drawBg!); rr.draw(3); rr.end();
       },
+      release: () => { birds?.destroy(); sums?.destroy(); grid?.destroy(); acc?.destroy(); acc = null; N = 0; lastPic = null; },
       dispose: () => { birds?.destroy(); sums?.destroy(); grid?.destroy(); acc?.destroy(); simU.destroy(); drawU.destroy(); dummy.destroy(); },
       status: () => `${N / 1000}k birds, ${GW}x${GH} grid`,
     };

@@ -56,6 +56,7 @@ export default definePiece({
     const blitF32 = new Float32Array(4);
 
     return {
+      release() { scratch?.destroy(); scratch = null; },
       frame({ enc, out, in: ins, params, audio, past, width, height }) {
         const srcTex = ins.in as GPUTexture;
         if (!scratch || scratchW !== width || scratchH !== height) {

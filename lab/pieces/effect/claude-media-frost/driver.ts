@@ -128,6 +128,7 @@ export default definePiece({
         }
         pass(enc, [out.out], P.draw, bg[cur], block - 1, media);
       },
+      release: () => { for (const t of texs) t.destroy(); texs = []; W = 0; },
       dispose: () => { for (const t of texs) t.destroy(); ubuf.destroy(); },
       status: () => `${W}x${H} frost`,
     };

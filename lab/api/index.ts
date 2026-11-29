@@ -185,6 +185,12 @@ export interface GpuInstance {
   /** Encode this frame. Return non-image outputs (particles, geo). */
   frame(ctx: GpuCtx): Record<string, unknown> | void;
   dispose?(): void;
+  /**
+   * Free what the next frame can rebuild: frame-sized textures, sim grids and buffers (keep pipelines and
+   * small uniforms). The engine calls it when the scene has been off screen a while (its textures are
+   * evicted); the next frame() must re-allocate and start fresh, as after a seek.
+   */
+  release?(): void;
   /** Sims: how many particles this GPU can run in its budget (the room takes the weakest host's). */
   bench?(): Promise<number>;
   /** Sims: inputs for ticks >= tick changed after the fact (a late event): rewind and replay. */

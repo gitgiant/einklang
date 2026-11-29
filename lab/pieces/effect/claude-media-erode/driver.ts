@@ -173,6 +173,8 @@ export default definePiece({
         }
         pass(enc, [out.out], P.draw, pcur ? bg.draw1 : bg.draw0, drawBlock, media);
       },
+      // the engine evicts this scene's textures after a while off screen: free ours, the next frame re-allocates (fresh)
+      release: () => { for (const t of texs) t.destroy(); texs = []; W = 0; },
       dispose: () => { for (const t of texs) t.destroy(); d32.destroy(); d16.destroy(); ubuf.destroy(); },
       status: () => `${W}x${H} water, ${PW}x${PH} pigment`,
     };

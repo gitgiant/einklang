@@ -336,6 +336,7 @@ export default definePiece({
         rp2.draw(3);
         rp2.end();
       },
+      release() { grainsB?.destroy(); grainsB = null; N = 0; accTex?.destroy(); accTex = null; lastPic = null; },
       dispose() {
         grainsB?.destroy();
         accTex?.destroy();

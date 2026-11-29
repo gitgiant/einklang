@@ -255,6 +255,7 @@ export default definePiece({
         rp.draw(3);
         rp.end();
       },
+      release: () => { cellBuf?.destroy(); cellBuf = null; W = 0; },
       dispose: () => {
         cellBuf?.destroy();
         simU.destroy(); drawU.destroy(); dummy.destroy();

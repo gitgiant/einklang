@@ -154,6 +154,7 @@ export default definePiece({
         const rp = enc.beginRenderPass({ colorAttachments: [{ view: out.out.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
         rp.setPipeline(draw); rp.setBindGroup(0, drawBg[cur]); rp.draw(3); rp.end();
       },
+      release: () => { agents?.destroy(); dep?.destroy(); for (const b of trails) b.destroy(); trails = []; W = 0; },
       dispose: () => { agents?.destroy(); dep?.destroy(); for (const b of trails) b.destroy(); simU.destroy(); drawU.destroy(); dummy.destroy(); },
       status: () => `${N / 1000}k agents, ${W}x${H} trail`,
     };
