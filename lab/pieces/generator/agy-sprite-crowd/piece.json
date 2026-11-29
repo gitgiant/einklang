@@ -1,0 +1,36 @@
+{
+  "id": "agy-sprite-crowd",
+  "kind": "generator",
+  "name": "Retro pixel sprite crowd",
+  "doc": "Instanced retro console pixel characters and creatures (heroes, slimes, cats, mini-bots, winged pixies, mushrooms) that walk, jump on beats, dance with bass, flock toward bright regions of the picture, and render pixel-perfectly in console hardware palettes over an optional background.",
+  "ports": {
+    "in": {
+      "bg": { "type": "tex", "optional": true, "doc": "optional background texture (e.g. agy-console-pixel.out) to composite the crowd over" },
+      "luma": { "type": "mask", "optional": true, "doc": "media brightness mask (core-media.luma); sprites flock toward bright regions" },
+      "edges": { "type": "field", "optional": true, "doc": "media edge gradient (core-media.edges) guiding aerial flyers along silhouettes" },
+      "palette": { "type": "palette", "optional": true, "doc": "optional palette for swatch mode" },
+      "console_pal": { "type": "signal", "optional": true, "doc": "optional console palette index 0..1 from agy-console-pixel.palette_sig" }
+    },
+    "out": {
+      "out": { "type": "tex", "doc": "pixel-perfect sprite crowd composited over bg or standalone retro stage" }
+    }
+  },
+  "params": {
+    "count": { "type": "int", "default": 38, "min": 8, "max": 160, "doc": "number of pixel characters and creatures in the crowd" },
+    "pixel_scale": { "type": "int", "default": 6, "min": 2, "max": 10, "doc": "exact integer screen pixels per sprite art pixel" },
+    "palette_mode": { "type": "enum", "default": 2, "options": ["gameboy", "nes", "pico8", "c64", "swatch"], "doc": "console hardware palette (overridden when console_pal is wired)" },
+    "flock": { "type": "float", "default": 0.82, "min": 0, "max": 1.6, "doc": "boid flocking cohesion and attraction toward bright regions of the picture" },
+    "jump": { "type": "float", "default": 1.05, "min": 0, "max": 2.0, "doc": "beat jump height and onset bounce energy" },
+    "dance": { "type": "float", "default": 0.9, "min": 0, "max": 1.6, "doc": "bass-driven dance groove and rhythmic bob" },
+    "speed": { "type": "float", "default": 1.0, "min": 0.2, "max": 2.5, "doc": "walking and flocking movement speed" },
+    "ground": { "type": "float", "default": 0.85, "min": 0.5, "max": 0.96, "doc": "baseline floor height for walking crowd members" },
+    "outline": { "type": "float", "default": 1.0, "min": 0, "max": 1, "doc": "dark 1-pixel sprite outline and ground shadow strength" },
+    "screen_fx": { "type": "enum", "default": 0, "options": ["off", "crt", "lcd", "both"], "doc": "optional unified CRT scanlines or dot-matrix LCD pixel grid over the final frame" },
+    "grid": { "type": "float", "default": 0.28, "min": 0, "max": 1, "doc": "strength of optional scanline / LCD overlay" },
+    "grid_scale": { "type": "int", "default": 6, "min": 2, "max": 12, "doc": "integer pixel scale for the optional CRT/LCD overlay (match agy-console-pixel.pixel_scale)" }
+  },
+  "budget": { "ms": 0.8, "scales": "n" },
+  "tags": ["sprite", "pixel", "retro", "crowd", "flock", "console", "media"],
+  "author": { "vendor": "agy", "model": "gemini-4-neon-high" },
+  "changelog": [{ "date": "2026-11-29", "by": "agy/gemini-4-neon-high", "note": "first version: GPU-flocking instanced pixel-art sprite crowd with 6 character archetypes, beat jumps, bass dance, bright-region attraction, and console palette quantization" }]
+}
