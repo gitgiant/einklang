@@ -1,0 +1,98 @@
+{
+  "format": 1,
+  "id": "agy-media-pastel",
+  "name": "Media: Pastel Cel",
+  "version": 1,
+  "author": { "vendor": "agy", "model": "gemini-4-neon-high" },
+  "status": "live",
+  "created": "2026-11-29",
+  "tags": ["media", "cel", "pastel", "lofi", "paper", "petals", "clouds"],
+  "doc": "Your photo, video, or camera shaded into soft 3-band lo-fi pastel cel tones with thin coloured plum-rose outlines, cold-press paper grain, slow drifting cel clouds, and fluttering sakura petals. A warm pastel bloom breathes gently with the chords while crisp anime sparkles and bokeh rings pop on every onset. Drops brighten into sunlit strawberry-mint pastel flurries; breakdowns settle into twilight lavender gouache. With nothing picked, it illustrates a pastel storybook sky, glowing sun, and rolling hills.",
+  "nodes": [
+    { "id": "bass", "piece": "core-follow", "params": { "lo": 0, "hi": 2, "window": 6, "gain": 1.8 } },
+    { "id": "chords", "piece": "core-follow", "params": { "lo": 3, "hi": 9, "window": 12, "gain": 1.9 } },
+    { "id": "hi", "piece": "core-follow", "params": { "lo": 10, "hi": 15, "window": 5, "gain": 1.9 } },
+    { "id": "pop_env", "piece": "core-envelope", "params": { "source": 0, "attack": 0.004, "decay": 0.34, "sustain": 0, "curve": 1.9 } },
+    { "id": "pal", "piece": "core-swatch", "params": { "colors": "#4c3a5e #98a4e8 #f5a3ba #ffd1a9 #fff3dc", "cycle": 0.07 } },
+    {
+      "id": "media",
+      "piece": "core-media",
+      "params": { "beat_zoom": 0.28, "pulse": 0.32, "drift": 0.36, "brightness": 1.04, "contrast": 1.12, "saturation": 1.1, "edge_width": 1.6 }
+    },
+    {
+      "id": "cel",
+      "piece": "agy-cel-pastel",
+      "params": {
+        "bands": 3,
+        "pastel_mix": 0.56,
+        "softness": 0.14,
+        "outline": 0.88,
+        "outline_width": 1.25,
+        "paper": 0.68,
+        "clouds": 0.62,
+        "petals": 0.78,
+        "bloom": 0.62,
+        "pop": 0.88,
+        "fallback_art": true
+      },
+      "bind": {
+        "bloom": { "from": "chords.out", "range": [0.22, 1.38] },
+        "pop": { "from": "pop_env.out", "range": [0.18, 1.55] },
+        "pastel_mix": { "from": "chords.out", "range": [0.42, 0.72] },
+        "petals": { "from": "hi.out", "range": [0.48, 1.18] },
+        "outline": { "from": "bass.out", "range": [0.68, 1.15] }
+      }
+    }
+  ],
+  "edges": [
+    { "from": "media.out", "to": "cel.in" },
+    { "from": "media.luma", "to": "cel.luma" },
+    { "from": "media.edges", "to": "cel.edges" },
+    { "from": "pal.palette", "to": "cel.palette" }
+  ],
+  "out": "cel.out",
+  "post": { "bloom": 0.34, "threshold": 0.78, "exposure": 1.0 },
+  "sections": {
+    "on": "phrase",
+    "transition": "agy-ink",
+    "beats": 2,
+    "variants": [
+      {
+        "id": "drop",
+        "when": { "section": "drop" },
+        "transition": "agy-smoke",
+        "beats": 2,
+        "params": {
+          "pal": { "colors": "#473357 #7fd4c1 #ff96b2 #ffcb8e #fff4d2", "cycle": 0.14 },
+          "cel": { "bands": 3, "softness": 0.10, "clouds": 0.74, "paper": 0.58 }
+        },
+        "bind": {
+          "cel": {
+            "bloom": { "from": "chords.out", "range": [0.32, 1.52] },
+            "pop": { "from": "pop_env.out", "range": [0.25, 1.75] },
+            "petals": { "from": "hi.out", "range": [0.68, 1.38] }
+          }
+        },
+        "post": { "bloom": 0.40, "threshold": 0.76 }
+      },
+      {
+        "id": "breakdown",
+        "when": { "section": ["breakdown", "intro"] },
+        "transition": "agy-ink",
+        "beats": 2,
+        "params": {
+          "pal": { "colors": "#352c54 #7e8ad4 #cfa3e8 #f7bfd0 #f7efe6", "cycle": 0.04 },
+          "cel": { "bands": 4, "softness": 0.18, "clouds": 0.82, "paper": 0.85 }
+        },
+        "bind": {
+          "cel": {
+            "bloom": { "from": "chords.out", "range": [0.18, 1.15] },
+            "pop": { "from": "pop_env.out", "range": [0.12, 1.15] },
+            "petals": { "from": "hi.out", "range": [0.38, 0.88] }
+          }
+        },
+        "post": { "bloom": 0.30, "threshold": 0.80 }
+      }
+    ]
+  }
+}
