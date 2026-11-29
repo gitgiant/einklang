@@ -65,6 +65,8 @@ import '../../src/server/transitions.ts'; // installs the transition registry
 import { transitions } from '../../src/core/transitions.ts';
 import { openLab, type Lab } from './browser.ts';
 import { profileMd, profileShow } from './profile.ts';
+import { debugProfile } from './debugprof.ts';
+import { sectionIds as debugIds } from '../../src/core/graph/sections.ts';
 import { judgeCost, judgeReactive, judgeRun, junit, reactivity, LIMITS } from './checks.ts';
 import { validateScene } from '../../src/core/graph/validate.ts';
 import { sectionIds } from '../../src/core/graph/sections.ts';
@@ -410,6 +412,16 @@ async function main() {
       say('(validation problems: rendering anyway)');
     }
     const gate = cmd === 'gate';
+    if (gate) {
+      const names = ['codex-evolve-prism', 'agy-pixelwave-evolve', 'claude-evolve-sim-wash', 'claude-evolve-media-dissolve', 'claude-evolve-sim-riverbed', 'agy-evolve-sim-prism', 'agy-evolve-media-relief', 'agy-evolve-media-mosh', 'agy-evolve-media-slitcode', 'claude-evolve-sim-coral', 'agy-media-noir', 'core-acts-switchboard', 'claude-media-tube', 'claude-evolve-sim-ink', 'agy-media-billboard', 'codex-evolve-sim-magnetic-plate'];
+      const lab = await openLab({ width: 1920, height: 1080, cold: true, log: say });
+      try {
+        const items = names.map((n) => v.scenes.find((x) => x.id === n)!).filter(Boolean).map((g) => ({ scene: g.id, sections: debugIds(g) }));
+        const res = await debugProfile(lab, items, ['codex-evolve-sim-magnetic-plate', 'claude-evolve-sim-riverbed', 'claude-evolve-sim-ink', 'agy-media-billboard', 'agy-media-noir', 'claude-media-tube']);
+        writeJunit([{ name: `DEBUG adapter`, classname: 'lab.debug', failure: lab.adapter }, ...res]);
+      } finally { await lab.close(); }
+      process.exit(1);
+    }
     const [w, h] = (gate ? '1920x1080' : opt('res', flag('cpu') ? '640x360' : '1280x720')).split('x').map(Number);
     let items: Target[];
     if (gate) {

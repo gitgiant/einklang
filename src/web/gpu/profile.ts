@@ -64,6 +64,8 @@ export class FrameProfiler {
     if (this.cur) this.cpu[this.cur] = (this.cpu[this.cur] ?? 0) + now - this.t0;
     this.cur = name; this.t0 = now;
   }
+  /** DEBUG: switch the section, returning the previous one. */
+  tag(name: string): string { const p = this.cur; this.section(name); return p; }
   /** @internal timestampWrites for the next pass on `enc`, if this frame records it. */
   writes(enc: GPUCommandEncoder, own: unknown): GPURenderPassTimestampWrites | undefined {
     if (own || enc !== this.enc || !this.qs || this.labels.length >= MAX_PASSES) return undefined;
@@ -98,3 +100,6 @@ export class FrameProfiler {
   }
   destroy(): void { this.qs?.destroy(); this.resolveBuf?.destroy(); this.readBuf?.destroy(); }
 }
+
+/** DEBUG: tag what follows (per node), returns the previous tag ('' when not profiling). */
+export function profTag(name: string): string { return active ? active.tag(name) : ''; }
