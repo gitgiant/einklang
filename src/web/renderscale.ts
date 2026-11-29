@@ -6,7 +6,8 @@
 //    then a scale step from STEPS that the controller picks from measured frame times. The browser
 //    upscales the canvas to the screen (bilinear), so every pass (scenes, mix, post) runs at the
 //    internal size.
-//  - Fixed modes: that share of the canvas, no area cap.
+//  - Fixed modes: that share of the canvas. The area cap (`maxPx`, ☰ → graphics "max resolution")
+//    applies to every mode: 1440p by default.
 // No DOM here, so node tests it with synthetic frame times.
 
 export const STEPS = [1, 0.85, 0.75, 0.6, 0.5] as const;
@@ -111,6 +112,8 @@ const idxOf = (s: number) => { let best = 0; STEPS.forEach((x, i) => { if (Math.
  */
 export class ScaleController {
   mode: ScaleMode = 'auto';
+  /** The canvas's area cap (graphics.ts max resolution); every pass renders inside it. */
+  maxPx = AUTO_CAP_PX;
   private lv = 0;
   private mem: ScaleMemory;
   private store: ScaleStore | null;
@@ -140,8 +143,7 @@ export class ScaleController {
 
   /** The step's scale; fixed modes give theirs. */
   get scale(): number { return this.mode === 'auto' ? STEPS[this.lv] : +this.mode / 100; }
-  /** Fixed modes skip the area cap (100% = every canvas pixel). */
-  get capPx(): number { return this.mode === 'auto' ? AUTO_CAP_PX : Infinity; }
+  get capPx(): number { return this.maxPx; }
   get level(): number { return this.lv; }
   get memory(): Readonly<ScaleMemory> { return this.mem; }
 

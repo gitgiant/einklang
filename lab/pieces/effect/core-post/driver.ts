@@ -4,7 +4,9 @@
 // Without trails (decay 0: almost every scene) the full-size feedback pass is skipped and the input
 // goes straight on (the composite clamps at 0 like the feedback's max did: the same pixels); without
 // bloom the 1/4-size bright + blur passes are skipped. Trails coming back start from the input.
-import { definePiece, type PadFx } from '../../../api/index.ts';
+// The host's glow quality (HOST_QUALITY.post, ☰ → graphics, per device): off skips the bloom passes,
+// half runs them at 1/8 size (a quarter of the pixels, a softer glow); full (the default) at 1/4.
+import { definePiece, HOST_QUALITY, type PadFx } from '../../../api/index.ts';
 
 /** One uniform slot per pass; the Post struct in post.wgsl is 496 bytes. */
 const SLOT = 512, POST_FLOATS = 124, MAX_MARKS = 12;
@@ -40,17 +42,18 @@ export default definePiece({
     const tex = (w: number, h: number, label: string) => device.createTexture({
       size: [Math.max(1, w), Math.max(1, h)], format: HDR, label, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
-    let t: { w: number; h: number; trail: [GPUTexture, GPUTexture]; bloomA: GPUTexture; bloomB: GPUTexture } | null = null;
+    let t: { w: number; h: number; q: number; trail: [GPUTexture, GPUTexture]; bloomA: GPUTexture; bloomB: GPUTexture } | null = null;
     let cur = 0, history = false;
     const free = () => { t?.trail.forEach((x) => x.destroy()); t?.bloomA.destroy(); t?.bloomB.destroy(); t = null; };
 
     return {
       frame({ enc, in: ins, out: o, params: P, pads: fx, tick }) {
-        const src = ins.in as GPUTexture, out = o.out, w = src.width, h = src.height;
-        if (!t || t.w !== w || t.h !== h) {
+        const src = ins.in as GPUTexture, out = o.out, w = src.width, h = src.height, q = HOST_QUALITY.post;
+        if (!t || t.w !== w || t.h !== h || (q && t.q !== q)) {
           free();
-          const qw = Math.ceil(w / 4), qh = Math.ceil(h / 4);
-          t = { w, h, trail: [tex(w, h, 'trailA'), tex(w, h, 'trailB')], bloomA: tex(qw, qh, 'bloomA'), bloomB: tex(qw, qh, 'bloomB') };
+          const d = q === 1 ? 8 : 4, qw = Math.ceil(w / d), qh = Math.ceil(h / d);
+          history = false;
+          t = { w, h, q, trail: [tex(w, h, 'trailA'), tex(w, h, 'trailB')], bloomA: tex(qw, qh, 'bloomA'), bloomB: tex(qw, qh, 'bloomB') };
         }
         const T = t;
         // the pads ride on top of the scene's settings
@@ -98,7 +101,7 @@ export default definePiece({
           pass('fs_feedback', 0, next, src, prev);
           base = next; history = true;
         } else history = false;
-        const glow = p.bloom !== 0;
+        const glow = p.bloom !== 0 && q !== 0;
         if (glow) {
           pass('fs_bright', 1, T.bloomA, base, base);
           pass('fs_blur', 2, T.bloomB, T.bloomA, T.bloomA);

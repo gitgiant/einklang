@@ -205,7 +205,9 @@ test('controller: remembers each scene\'s scale; a cut to it starts there; fixed
   f.mode = '50';
   const x = drive(f, scene('heavy'), 300, pixels(100));
   assert.ok(x.scales.every((s) => s === 0.5));
-  assert.equal(f.capPx, Infinity, 'fixed modes: every canvas pixel');
+  assert.equal(f.capPx, AUTO_CAP_PX, 'fixed modes: inside the max resolution too (1440p by default)');
+  f.maxPx = 3840 * 2160;
+  assert.equal(f.capPx, 3840 * 2160);
 });
 
 test('fps cap: 60 by default; even pacing (every n-th refresh), no drift under rAF jitter; uncapped draws all', () => {

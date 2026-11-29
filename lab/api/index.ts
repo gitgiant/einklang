@@ -213,7 +213,7 @@ export const definePiece = (d: PieceDriver): PieceDriver => d;
 export { NO_MEDIA, FIT_MODES, CYCLE_OPTIONS, CYCLE_BARS, BarCounter, fitScale, fitUv, pickItem, type MediaInput, type MediaFrame, type MediaKind, type FitMode } from './media.ts';
 import type { MediaInput } from './media.ts';
 export { mixPass, MIX_MODES, type MixPass } from './mixpass.ts';
-export { GRID_PX, gridSize } from './size.ts';
+export { GRID_PX, HOST_QUALITY, gridSize } from './size.ts';
 export { TICKS_PER_BEAT, BAR_TICKS, GRID_UNITS, gridStart, smooth01, type GridUnit } from './grid.ts';
 export { parseVox, voxSurface, voxWorld, type VoxFile, type VoxModel, type VoxInstance, type VoxWorld } from './vox.ts';
 export { parseSheet, encodeSheet, sheetRgba, sheetTexture, frameAt, type Sheet, type SpriteTag } from './sprite.ts';

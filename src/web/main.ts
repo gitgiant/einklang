@@ -568,7 +568,7 @@ const onState = () => { renderHosts(); pick.value = room.scene.id; votes.show();
 listeners.state.push(onState);
 let padsLine = () => 'pads: none';
 setInterval(() => { $('padsLine').textContent = padsLine(); }, 1000);
-/** The display tab's render scale / max fps (filled once WebGPU is up). */
+/** The graphics tab (hostrender.ts: preset + quality options; filled once WebGPU is up). */
 const renderEl = document.createElement('div');
 const sheet = pickerSheet({
   // the room's live scenes, in its order (retired ones can't be switched to)
@@ -595,7 +595,7 @@ const sheet = pickerSheet({
   },
   input: inputEl,
   restart: restartControl(withToken),
-  render: renderEl,
+  graphics: renderEl,
   extra: [{ name: 'room', el: $('room') }],
   info: () => info,
   setInfo: (on) => { info = on; showHud(); },

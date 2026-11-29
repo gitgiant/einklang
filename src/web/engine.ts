@@ -85,6 +85,12 @@ export class Engine {
    * the hash is unchanged (it still covers the outgoing scene's state at each tick). Off: both live.
    */
   holdOutgoing = true;
+  /**
+   * This screen cuts instead of mixing (☰ → graphics "transitions: cut"): from a transition's first
+   * tick only the incoming scene draws, straight to the scene target. The schedule, the timing and the
+   * hash are the room's (still the transition's, from both scenes' states): only these pixels differ.
+   */
+  cutTransitions = false;
   warm: string | null = null;
   /** Nodes per frame the warm-up may run while no switch is pending (0: no headroom, skip). */
   warmBudget = 1;
@@ -176,8 +182,8 @@ export class Engine {
     const [cw, ch] = sz ? internalSize(dw, dh, 1, sz.capPx) : [dw, dh];
     if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
     if (sched) this.setScene(sceneAt(sched, st));
-    const tr = (this.transition = sched ? transitionAt(sched, st, F, sub) : null);
-    const cur = this.scene, view: ScaleView = { scene: tr ? tr.from : cur.def.id, trans: tr ? { from: tr.from, to: tr.to } : null };
+    const tr = (this.transition = sched ? transitionAt(sched, st, F, sub) : null), cut = this.cutTransitions;
+    const cur = this.scene, view: ScaleView = tr && cut ? { scene: tr.to, trans: null } : { scene: tr ? tr.from : cur.def.id, trans: tr ? { from: tr.from, to: tr.to } : null };
     const scale = sz ? sz.scale(view, cw * ch) : 1;
     const [w, h] = scale === 1 ? [cw, ch] : internalSize(cw, ch, scale);
     this.size = [w, h]; this.canvasSize = [cw, ch]; this.drawnScale = scale;
@@ -191,7 +197,7 @@ export class Engine {
     // a switch is coming: the incoming scene allocates its targets now (at the size it will show at) rather than on its first frame
     const pending = sched && sched.at > st ? this.byId(sched.id) : null;
     if (pending && pending !== cur) {
-      const pv: ScaleView = sched!.trans.ticks > 0 ? { scene: cur.def.id, trans: { from: cur.def.id, to: pending.def.id } } : { scene: pending.def.id, trans: null };
+      const pv: ScaleView = sched!.trans.ticks > 0 && !cut ? { scene: cur.def.id, trans: { from: cur.def.id, to: pending.def.id } } : { scene: pending.def.id, trans: null };
       const ps = sz?.peek ? sz.peek(pv) : scale, [pw, ph] = ps === scale ? [w, h] : internalSize(cw, ch, ps);
       pending.prepare(pw, ph); used(pending);
       // a transition at another scale: the outgoing scene and the show's targets get that size too
@@ -206,6 +212,14 @@ export class Engine {
       sc.encode(enc, target, s.draw, st, F, sub, fx);
       used(sc);
       b = sc.post; hash = hashState(s.hash);
+    } else if (cut) {
+      // this screen cuts: the incoming scene alone; the hash is still the transition's
+      pr?.section('b');
+      const from = this.byId(tr.from), to = this.byId(tr.to), sb = states(to);
+      to.encode(enc, target, sb.draw, st, F, sub, fx);
+      used(to);
+      b = to.post;
+      hash = transHash(hashState(from.def.state(st, F)), hashState(sb.hash), sub ? transitionAt(sched!, st, F)! : tr);
     } else {
       // both scenes live, each into its own HDR target, mixed into the scene target
       pr?.section('a');
@@ -270,6 +284,12 @@ export class Engine {
     }
     d.popErrorScope().then((err) => { if (err) console.warn(`warm-up of ${id}: ${err.message}`); }).catch(() => {});
     this.lastUsed.set(sc, performance.now());
+  }
+
+  /** Every scene gives its frame-sized textures back (the next frame allocates again): the sim-grid quality changed. */
+  releaseAll(): void {
+    for (const sc of this.lastUsed.keys()) sc.release();
+    this.lastUsed.clear();
   }
 
   /** Free the frame-sized textures of scenes past the last `keepScenes` used, or idle for releaseAfter ms. */
