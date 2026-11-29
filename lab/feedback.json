@@ -1,6 +1,6 @@
 {
- "votes": 51,
- "latest": "2026-11-27T12:57:04.901Z",
+ "votes": 53,
+ "latest": "2026-11-28T10:10:09.563Z",
  "scenes": {
   "agy-aesthetic-beach": {
    "up": 0,
@@ -199,13 +199,13 @@
    ]
   },
   "agy-evolve-sim-automata": {
-   "up": 0,
+   "up": 1,
    "down": 0,
-   "score": 0,
+   "score": 1,
    "tags": {},
    "name": "Evolve sim: Cellular Pixel",
    "vendor": "agy",
-   "live": 0,
+   "live": 1,
    "status": "live",
    "pieces": [
     "agy-bayer-dither",
@@ -387,6 +387,24 @@
     "core-tunnel"
    ]
   },
+  "agy-media-billboard": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Media: Stadium LED",
+   "vendor": "agy",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "agy-glitch",
+    "agy-led-billboard",
+    "core-envelope",
+    "core-follow",
+    "core-media",
+    "core-swatch"
+   ]
+  },
   "agy-media-crt-room": {
    "up": 0,
    "down": 0,
@@ -405,6 +423,42 @@
     "core-trails"
    ]
   },
+  "agy-media-cyberpunk": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Media: Cyberpunk Cel",
+   "vendor": "agy",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "agy-cel-cyberpunk",
+    "agy-glitch",
+    "claude-pixel-city",
+    "core-envelope",
+    "core-follow",
+    "core-media",
+    "core-swatch"
+   ]
+  },
+  "agy-media-handheld": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Media: 4-Bit Pocket Level",
+   "vendor": "agy",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "agy-handheld-level",
+    "core-envelope",
+    "core-follow",
+    "core-media",
+    "core-swatch"
+   ]
+  },
   "agy-media-matrix": {
    "up": 2,
    "down": 0,
@@ -420,6 +474,40 @@
     "core-media",
     "core-swatch",
     "core-trails"
+   ]
+  },
+  "agy-media-noir": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Media: Ink Noir",
+   "vendor": "agy",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "agy-cel-noir",
+    "core-envelope",
+    "core-follow",
+    "core-lfo",
+    "core-media"
+   ]
+  },
+  "agy-media-pastel": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Media: Pastel Cel",
+   "vendor": "agy",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "agy-cel-pastel",
+    "core-envelope",
+    "core-follow",
+    "core-media",
+    "core-swatch"
    ]
   },
   "agy-media-pixelwave": {
@@ -475,6 +563,23 @@
     "core-media",
     "core-swatch",
     "core-trails"
+   ]
+  },
+  "agy-media-splitflap": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Media: Split-Flap Matrix",
+   "vendor": "agy",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "agy-splitflap-board",
+    "core-envelope",
+    "core-follow",
+    "core-media",
+    "core-swatch"
    ]
   },
   "agy-media-sunset": {
@@ -1181,6 +1286,71 @@
     "core-trails"
    ]
   },
+  "claude-media-anime": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Media: Anime cel",
+   "vendor": "claude",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "claude-cel-anime",
+    "core-media",
+    "core-swatch"
+   ]
+  },
+  "claude-media-comic": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Media: comic page",
+   "vendor": "claude",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "claude-cel-comic",
+    "claude-metaballs",
+    "core-follow",
+    "core-media",
+    "core-swatch"
+   ]
+  },
+  "claude-media-droste-dive": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Media: Droste dive",
+   "vendor": "claude",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "claude-media-droste",
+    "core-envelope",
+    "core-follow",
+    "core-harmony",
+    "core-lfo",
+    "core-media"
+   ]
+  },
+  "claude-media-flip-wall": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Media: flip-tile wall",
+   "vendor": "claude",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "claude-media-flips",
+    "core-media",
+    "core-swatch"
+   ]
+  },
   "claude-media-flyover": {
    "up": 0,
    "down": 0,
@@ -1197,6 +1367,23 @@
     "core-lfo",
     "core-media",
     "core-trails"
+   ]
+  },
+  "claude-media-mirror-hall": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Media: hall of mirrors",
+   "vendor": "claude",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "claude-media-mirrors",
+    "core-envelope",
+    "core-follow",
+    "core-media",
+    "core-swatch"
    ]
   },
   "claude-media-slime": {
@@ -1511,13 +1698,13 @@
    ]
   },
   "codex-evolve-media-dream-capture": {
-   "up": 0,
+   "up": 1,
    "down": 0,
-   "score": 0,
+   "score": 1,
    "tags": {},
    "name": "Dream Capture",
    "vendor": "codex",
-   "live": 0,
+   "live": 1,
    "status": "live",
    "pieces": [
     "codex-window-station",
@@ -1775,6 +1962,21 @@
     "core-media"
    ]
   },
+  "codex-media-kiln-set": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Kiln Set",
+   "vendor": "codex",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "codex-kiln-set",
+    "core-envelope",
+    "core-media"
+   ]
+  },
   "codex-media-leadlight": {
    "up": 0,
    "down": 0,
@@ -1803,6 +2005,22 @@
     "core-media"
    ]
   },
+  "codex-media-pin-portrait": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Pin Portrait",
+   "vendor": "codex",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "codex-pin-portrait",
+    "core-envelope",
+    "core-media",
+    "core-step"
+   ]
+  },
   "codex-media-tape-deck": {
    "up": 0,
    "down": 0,
@@ -1814,6 +2032,20 @@
    "status": "live",
    "pieces": [
     "codex-tracking",
+    "core-media"
+   ]
+  },
+  "codex-media-warp-loom": {
+   "up": 0,
+   "down": 0,
+   "score": 0,
+   "tags": {},
+   "name": "Warp Loom",
+   "vendor": "codex",
+   "live": 0,
+   "status": "live",
+   "pieces": [
+    "codex-warp-loom",
     "core-media"
    ]
   },
@@ -2162,12 +2394,12 @@
    "scenes": 9
   },
   "core-follow": {
-   "up": 17,
+   "up": 18,
    "down": 19,
-   "score": -2,
+   "score": -1,
    "tags": {},
    "vendor": "core",
-   "scenes": 22
+   "scenes": 23
   },
   "core-harmony": {
    "up": 5,
@@ -2192,6 +2424,38 @@
    "tags": {},
    "vendor": "core",
    "scenes": 12
+  },
+  "agy-media-life": {
+   "up": 1,
+   "down": 0,
+   "score": 1,
+   "tags": {},
+   "vendor": "agy",
+   "scenes": 1
+  },
+  "agy-pixelsort": {
+   "up": 3,
+   "down": 1,
+   "score": 2,
+   "tags": {},
+   "vendor": "agy",
+   "scenes": 2
+  },
+  "core-media": {
+   "up": 10,
+   "down": 1,
+   "score": 9,
+   "tags": {},
+   "vendor": "core",
+   "scenes": 7
+  },
+  "core-swatch": {
+   "up": 18,
+   "down": 11,
+   "score": 7,
+   "tags": {},
+   "vendor": "core",
+   "scenes": 19
   },
   "agy-fireworks": {
    "up": 0,
@@ -2261,30 +2525,6 @@
    "up": 2,
    "down": 0,
    "score": 2,
-   "tags": {},
-   "vendor": "agy",
-   "scenes": 1
-  },
-  "core-media": {
-   "up": 8,
-   "down": 1,
-   "score": 7,
-   "tags": {},
-   "vendor": "core",
-   "scenes": 5
-  },
-  "core-swatch": {
-   "up": 17,
-   "down": 11,
-   "score": 6,
-   "tags": {},
-   "vendor": "core",
-   "scenes": 18
-  },
-  "agy-pixelsort": {
-   "up": 2,
-   "down": 1,
-   "score": 1,
    "tags": {},
    "vendor": "agy",
    "scenes": 1
@@ -2497,6 +2737,14 @@
    "vendor": "codex",
    "scenes": 1
   },
+  "codex-window-station": {
+   "up": 1,
+   "down": 0,
+   "score": 1,
+   "tags": {},
+   "vendor": "codex",
+   "scenes": 1
+  },
   "codex-wire-mountains": {
    "up": 1,
    "down": 0,
@@ -2533,15 +2781,15 @@
  "vendors": {
   "agy": {
    "scenes": {
-    "up": 12,
+    "up": 13,
     "down": 13,
-    "score": -1,
+    "score": 0,
     "tags": {}
    },
    "pieces": {
-    "up": 20,
+    "up": 22,
     "down": 15,
-    "score": 5,
+    "score": 7,
     "tags": {}
    },
    "transitions": {
@@ -2559,9 +2807,9 @@
     "tags": {}
    },
    "pieces": {
-    "up": 76,
+    "up": 80,
     "down": 88,
-    "score": -12,
+    "score": -8,
     "tags": {}
    },
    "transitions": {
@@ -2593,15 +2841,15 @@
   },
   "codex": {
    "scenes": {
-    "up": 5,
-    "down": 0,
-    "score": 5,
-    "tags": {}
-   },
-   "pieces": {
     "up": 6,
     "down": 0,
     "score": 6,
+    "tags": {}
+   },
+   "pieces": {
+    "up": 7,
+    "down": 0,
+    "score": 7,
     "tags": {}
    },
    "transitions": {
@@ -2989,8 +3237,84 @@
    "states": {}
   },
   "agy-evolve-sim-automata": {
-   "slots": {},
-   "states": {}
+   "slots": {
+    "sim": {
+     "agy-media-life": {
+      "up": 1,
+      "down": 0,
+      "score": 1,
+      "tags": {}
+     }
+    },
+    "fx": {
+     "agy-pixelsort": {
+      "up": 1,
+      "down": 0,
+      "score": 1,
+      "tags": {}
+     }
+    },
+    "pal": {
+     "core-swatch": {
+      "up": 1,
+      "down": 0,
+      "score": 1,
+      "tags": {}
+     }
+    }
+   },
+   "states": {
+    "sim=agy-media-life#0,fx=agy-pixelsort,pal=core-swatch#2": {
+     "up": 1,
+     "down": 0,
+     "score": 1,
+     "tags": {},
+     "step": 20,
+     "slots": {
+      "sim": {
+       "piece": "agy-media-life",
+       "params": {
+        "mode": 0,
+        "cells": 176,
+        "rate": 5.517,
+        "edge_seed": 1.4,
+        "luma_seed": 0.709,
+        "media_pull": 1.223,
+        "decay": 0.861,
+        "colour": 1,
+        "pal_mix": 0.393,
+        "dither": 0.311,
+        "gap": 0.16,
+        "under": 0.208,
+        "glow": 1.25,
+        "flash": 1.101,
+        "react": 1.144,
+        "dt": 0.105,
+        "relief": 5.631
+       }
+      },
+      "fx": {
+       "piece": "agy-pixelsort",
+       "params": {
+        "direction": 1,
+        "threshold": 0.292,
+        "ceiling": 1,
+        "energy": 0.623,
+        "onset_boost": 0.988,
+        "mix": 0.799,
+        "length": 42
+       }
+      },
+      "pal": {
+       "piece": "core-swatch",
+       "params": {
+        "colors": "#0b0718 #551a8b #ff33cc #00f0ff #ffffff",
+        "cycle": 0.344
+       }
+      }
+     }
+    }
+   }
   },
   "agy-evolve-sim-caustics": {
    "slots": {},
@@ -3103,6 +3427,10 @@
    "slots": {},
    "states": {}
   },
+  "agy-media-splitflap": {
+   "slots": {},
+   "states": {}
+  },
   "agy-pixelwave-evolve": {
    "slots": {},
    "states": {}
@@ -3167,6 +3495,10 @@
    "slots": {},
    "states": {}
   },
+  "claude-media-droste-dive": {
+   "slots": {},
+   "states": {}
+  },
   "claude-media-slime": {
    "slots": {},
    "states": {}
@@ -3226,8 +3558,35 @@
    }
   },
   "codex-evolve-media-dream-capture": {
-   "slots": {},
-   "states": {}
+   "slots": {
+    "desktop": {
+     "codex-window-station": {
+      "up": 1,
+      "down": 0,
+      "score": 1,
+      "tags": {}
+     }
+    }
+   },
+   "states": {
+    "desktop=codex-window-station#1": {
+     "up": 1,
+     "down": 0,
+     "score": 1,
+     "tags": {},
+     "step": 101,
+     "slots": {
+      "desktop": {
+       "piece": "codex-window-station",
+       "params": {
+        "desk": 0,
+        "layout": 1,
+        "drive": 0.83
+       }
+      }
+     }
+    }
+   }
   },
   "codex-evolve-media-night-console": {
    "slots": {},
