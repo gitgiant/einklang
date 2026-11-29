@@ -169,7 +169,6 @@ async function check(lab: Lab, t: Target, fixtures: string[], seconds: number, o
     const f = judgeCost(ms, t.piece ? LIMITS.pieceMs : LIMITS.sceneMs, t.piece ? 'the piece' : 'the scene');
     if (f) failures.push(f);
   }
-  failures.unshift(`DEBUG ${t.id} ms ${ms.toFixed(2)} :: ${notes.join(' | ')}`);
   return { id: t.id, failures, notes, ms, dir };
 }
 
@@ -455,7 +454,7 @@ async function main() {
         const md = await runProfile(w, h, v.transitions, v.scenes, { cpu: false, quick: false, gpuOnly: true, first: items.filter((i) => !i.piece && !i.transition).map((i) => i.id), warn });
         for (const l of md) say(l);
         for (const x of warn) say(`warning: ${x}`);
-        return [{ name: 'switch profile', classname: 'lab.profile', out: md.join('\n'), failure: 'DEBUG ' + md.filter((l) => /claude-media-iso|^\| (switch|change)/.test(l)).join('\n') },
+        return [{ name: 'switch profile', classname: 'lab.profile', out: md.join('\n') },
           ...(warn.length ? [{ name: 'first-frame warnings', classname: 'lab.profile', out: warn.join('\n') }] : [])];
       } catch (e) { say(`profile failed: ${(e as Error).message}`); return [{ name: 'switch profile', classname: 'lab.profile', out: `failed: ${(e as Error).message}` }]; }
     };
