@@ -413,11 +413,11 @@ async function main() {
     }
     const gate = cmd === 'gate';
     if (gate) {
-      const names = ['claude-evolve-sim-coral', 'claude-evolve-sim-ink', 'agy-evolve-sim-prism'];
+      const names = ['codex-evolve-prism', 'agy-pixelwave-evolve', 'claude-evolve-sim-wash', 'claude-evolve-media-dissolve', 'claude-evolve-sim-riverbed', 'agy-evolve-sim-prism', 'agy-evolve-media-relief', 'agy-evolve-media-mosh', 'agy-evolve-media-slitcode', 'claude-evolve-sim-coral', 'agy-media-noir', 'core-acts-switchboard', 'claude-media-tube', 'claude-evolve-sim-ink', 'agy-media-billboard', 'codex-evolve-sim-magnetic-plate'];
       const lab = await openLab({ width: 1920, height: 1080, cold: true, log: say });
       try {
         const items = names.map((n) => v.scenes.find((x) => x.id === n)!).filter(Boolean).map((g) => ({ scene: g.id, sections: debugIds(g) }));
-        const res = await debugProfile(lab, items, ['claude-evolve-sim-coral', 'claude-evolve-sim-ink', 'agy-evolve-sim-prism', 'claude-evolve-sim-riverbed', 'claude-coral'], []);
+        const res = await debugProfile(lab, items, ['codex-evolve-sim-magnetic-plate', 'claude-evolve-sim-riverbed', 'claude-evolve-sim-ink', 'agy-media-billboard', 'agy-media-noir', 'claude-media-tube'], v.scenes.map((x) => x.id));
         writeJunit([{ name: `DEBUG adapter`, classname: 'lab.debug', failure: lab.adapter }, ...res]);
       } finally { await lab.close(); }
       process.exit(1);
