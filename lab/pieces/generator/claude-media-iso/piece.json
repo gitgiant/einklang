@@ -1,0 +1,35 @@
+{
+  "id": "claude-media-iso", "kind": "generator", "name": "Iso pixel diorama",
+  "doc": "The picture as a tiny isometric pixel-art game world: the media is cut into a coarse grid and every cell becomes an instanced block (lit top, two shaded sides, crisp 2:1 iso edges, a dirt slab underneath) whose height is the cell's brightness, drawn at a low pixel resolution and scaled up nearest-neighbour. The bass bounces the blocks in waves from the centre, every beat a ripple runs along a row or a column, the 16 bands raise the grid from left to right, onsets pop blocks up or drop them back in, the palette tints or quantises the colours and the camera pans slowly and turns 90 degrees every few bars. Without media (or source: island) it builds a procedural island.",
+  "ports": {
+    "in": {
+      "height": { "type": "mask", "optional": true, "doc": "block heights 0..1, e.g. core-media.luma (default: the luma of in)" },
+      "in": { "type": "tex", "optional": true, "doc": "block colours, e.g. core-media.out" },
+      "palette": { "type": "palette", "optional": true, "doc": "tint, quantisation, sky and the island's colours" }
+    },
+    "out": { "out": { "type": "tex" } }
+  },
+  "params": {
+    "cells": { "type": "int", "default": 48, "min": 12, "max": 96, "doc": "blocks across (rows follow the aspect)" },
+    "pixels": { "type": "int", "default": 270, "min": 120, "max": 540, "doc": "art pixels per screen height (each is a whole number of screen pixels)" },
+    "zoom": { "type": "float", "default": 1, "min": 0.5, "max": 2 },
+    "height": { "type": "float", "default": 2.5, "min": 0, "max": 8, "doc": "height of a white block, in tile widths" },
+    "step": { "type": "int", "default": 2, "min": 1, "max": 6, "doc": "heights snap to this many art pixels" },
+    "gap": { "type": "float", "default": 0, "min": 0, "max": 0.4, "doc": "space between blocks, share of a cell" },
+    "bass": { "type": "float", "default": 1, "min": 0, "max": 3, "doc": "bass bounce: waves running out from the centre" },
+    "ripple": { "type": "float", "default": 1, "min": 0, "max": 3, "doc": "the row / column ripple on every beat" },
+    "spectrum": { "type": "float", "default": 0.8, "min": 0, "max": 3, "doc": "band height boost, low bands on the left" },
+    "pop": { "type": "float", "default": 0.12, "min": 0, "max": 0.5, "doc": "share of blocks that pop up or drop back in on an onset" },
+    "turn": { "type": "int", "default": 4, "min": 0, "max": 16, "doc": "bars between 90-degree camera turns (0 = never)" },
+    "pan": { "type": "float", "default": 1, "min": 0, "max": 3, "doc": "slow camera drift" },
+    "colour": { "type": "enum", "default": 0, "options": ["picture", "palette", "nearest"], "doc": "picture (posterised), palette stops by height, or each cell's nearest palette stop" },
+    "levels": { "type": "int", "default": 5, "min": 2, "max": 16, "doc": "posterise levels per channel (picture)" },
+    "tint": { "type": "float", "default": 0.15, "min": 0, "max": 1, "doc": "pull toward the palette" },
+    "sea": { "type": "float", "default": 0, "min": 0, "max": 0.6, "doc": "cells darker than this become water" },
+    "outline": { "type": "float", "default": 1, "min": 0, "max": 1, "doc": "lit top edges and dark side edges" },
+    "source": { "type": "enum", "default": 0, "options": ["auto", "picture", "island"], "doc": "auto = the island when nothing is picked" }
+  },
+  "budget": { "ms": 0.8, "scales": "none" },
+  "tags": ["3d", "voxel", "isometric", "pixel", "retro", "media", "cubes"],
+  "author": { "vendor": "claude", "model": "claude-opus-5-5" }
+}

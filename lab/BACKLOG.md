@@ -166,7 +166,7 @@ What agents build next. The delegator's `lab` skill reads this and `lab/FEEDBACK
 
 ### Effects: voxel / 3D-ish
 - [ ] Voxel extrude (luma → height)
-- [ ] Isometric cubes
+- [x] Isometric cubes → claude-media-iso, claude-media-isometric
 - [ ] Depth-from-luma parallax
 - [ ] 2.5D layer split
 - [ ] SSAO
