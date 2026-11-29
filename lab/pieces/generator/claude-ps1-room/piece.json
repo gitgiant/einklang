@@ -1,0 +1,36 @@
+{
+  "id": "claude-ps1-room",
+  "kind": "generator",
+  "name": "PS1 media gallery",
+  "doc": "A low-poly gallery hall (brick walls, pillars, framed screens, plinths with spinning cubes) whose screens and cubes show the picked picture, rasterised the PS1 way at ~240 lines: vertices snapped to the pixel grid and jittered by the bass, affine texture warp, Gouraud light, per-vertex fog, nearest texels, nearest upscale and a 15-bit ordered dither. Beats cut to a new camera shot, the palette colours the fog and the ceiling lights, onsets tear the screens over to another media frame; with no media the screens show a built-in animated texture.",
+  "ports": {
+    "in": {
+      "in": { "type": "tex", "optional": true, "doc": "the picture on the screens (core-media.out): layer 0 live, three crops re-snapped on the beat" },
+      "palette": { "type": "palette", "optional": true, "doc": "fog (low end) and the four ceiling lights" }
+    },
+    "out": {
+      "out": { "type": "tex" },
+      "depth": { "type": "mask", "doc": "fog depth 0 (fog near) .. 1 (fog far and beyond), at the low resolution: feed claude-ps1's depth" }
+    }
+  },
+  "params": {
+    "lines": { "type": "int", "default": 240, "min": 120, "max": 480, "doc": "internal resolution in lines (width follows the aspect); upscaled with nearest" },
+    "snap": { "type": "float", "default": 1, "min": 0, "max": 4, "doc": "vertex snap grid, in low-res pixels (0 = off)" },
+    "jitter": { "type": "float", "default": 0.8, "min": 0, "max": 6, "doc": "vertex jitter in low-res pixels, scaled by the bass" },
+    "bump": { "type": "float", "default": 0.7, "min": 0, "max": 2, "doc": "camera bump, shake and cube bounce on the bass" },
+    "cut": { "type": "enum", "default": 1, "options": ["every beat", "every 2 beats", "every bar", "every 2 bars"], "doc": "how often the camera cuts to a new shot (on the beat grid)" },
+    "fog": { "type": "float", "default": 0.8, "min": 0, "max": 1, "doc": "per-vertex fog amount (0: leave fog to claude-ps1's depth input)" },
+    "fog_near": { "type": "float", "default": 3, "min": 0, "max": 20, "doc": "fog starts (world units; the hall is 42 long)" },
+    "fog_far": { "type": "float", "default": 30, "min": 6, "max": 60, "doc": "full fog" },
+    "light": { "type": "float", "default": 1, "min": 0, "max": 3, "doc": "ceiling light intensity (one flashes on each beat)" },
+    "glitch": { "type": "float", "default": 1, "min": 0, "max": 1, "doc": "onset texture-swap tear on the screens" },
+    "spin": { "type": "float", "default": 0.5, "min": 0, "max": 2, "doc": "spin of the plinth cubes" },
+    "screen": { "type": "float", "default": 1.3, "min": 0.3, "max": 3, "doc": "screen brightness (emissive)" },
+    "source": { "type": "enum", "default": 0, "options": ["media", "built-in"], "doc": "screens show the input picture, or always the built-in texture" },
+    "dither": { "type": "bool", "default": true, "doc": "15-bit colour with a 4x4 ordered dither (off when claude-ps1 follows)" }
+  },
+  "budget": { "ms": 0.5, "scales": "res" },
+  "tags": ["3d", "retro", "ps1", "lowpoly", "media", "dither"],
+  "author": { "vendor": "claude", "model": "claude-opus-5-5" },
+  "changelog": [{ "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "first version" }]
+}

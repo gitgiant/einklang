@@ -1,0 +1,43 @@
+{
+  "format": 1,
+  "id": "claude-media-ps1",
+  "name": "Media: PS1 gallery",
+  "version": 1,
+  "author": { "vendor": "claude", "model": "claude-opus-5-5" },
+  "status": "live",
+  "created": "2026-11-29",
+  "tags": ["media", "3d", "retro", "ps1", "lowpoly"],
+  "nodes": [
+    { "id": "bass", "piece": "core-follow", "params": { "lo": 0, "hi": 2, "window": 8, "gain": 1.6 } },
+    { "id": "mid", "piece": "core-follow", "params": { "lo": 4, "hi": 9, "window": 40, "gain": 1.6 } },
+    { "id": "lfo", "piece": "core-lfo", "params": { "beats": 64, "shape": 1 } },
+    { "id": "pal", "piece": "core-harmony", "params": { "scheme": 3, "chroma": 0.16, "light": 0.68, "contrast": 0.5 },
+      "bind": { "hue": { "from": "lfo.out", "range": [0.05, 0.95] }, "chroma": { "from": "mid.out", "range": [0.1, 0.24] } } },
+    { "id": "media", "piece": "core-media", "params": { "beat_zoom": 0, "pulse": 0.1, "drift": 0.3, "saturation": 1.15, "contrast": 1.1 } },
+    { "id": "room", "piece": "claude-ps1-room",
+      "params": { "lines": 240, "snap": 1, "cut": 1, "fog": 0.8, "fog_near": 3, "fog_far": 30, "light": 1.1, "glitch": 1, "spin": 0.5, "screen": 1.3, "dither": false },
+      "bind": { "jitter": { "from": "bass.out", "range": [0.3, 2.2] }, "bump": { "from": "bass.out", "range": [0.4, 1.2] } } },
+    { "id": "fx", "piece": "claude-ps1", "params": { "lines": 240, "bits": 5, "dither": 1, "wobble": 0.5, "fog": 0 } }
+  ],
+  "edges": [
+    { "from": "media.out", "to": "room.in" },
+    { "from": "pal.palette", "to": "room.palette" },
+    { "from": "room.out", "to": "fx.in" },
+    { "from": "room.depth", "to": "fx.depth" },
+    { "from": "pal.palette", "to": "fx.palette" }
+  ],
+  "out": "fx.out",
+  "post": { "bloom": 0.25, "threshold": 0.85 },
+  "sections": {
+    "on": "bar",
+    "transition": "core-pixelate", "beats": 1,
+    "variants": [
+      { "id": "drop", "when": { "section": "drop" },
+        "params": { "room": { "cut": 0, "light": 1.4 }, "fx": { "lines": 200, "wobble": 1.2 }, "pal": { "scheme": 4 } },
+        "bind": { "room": { "jitter": { "from": "bass.out", "range": [0.6, 4] } } },
+        "post": { "bloom": 0.4 } },
+      { "id": "breakdown", "when": { "section": "breakdown" },
+        "params": { "room": { "cut": 2, "fog_far": 18, "light": 0.8, "spin": 0.25 }, "fx": { "wobble": 0.2 } } }
+    ]
+  }
+}
