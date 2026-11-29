@@ -132,6 +132,7 @@ export default definePiece({
         }
         pass(enc, out.out, P.draw, cur ? bg.dye1 : bg.dye0, media);
       },
+      release: () => { for (const t of texs) t.destroy(); texs = []; W = 0; },
       dispose: () => { for (const t of texs) t.destroy(); ubuf.destroy(); },
       status: () => `${W}x${H} flow, ${DW}x${DH} dye`,
     };

@@ -126,6 +126,7 @@ export default definePiece({
         mesh.draw((COLS - 1) * (ROWS - 1) * 6);
         mesh.end();
       },
+      release() { depth?.destroy(); depth = undefined; },
       dispose() {
         uniform.destroy();
         depth?.destroy();

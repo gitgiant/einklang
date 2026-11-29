@@ -36,5 +36,5 @@
   "budget": { "ms": 0.9, "scales": "res" },
   "tags": ["media", "falling-sand", "granular", "physics", "simulation", "pixel", "dither", "compute"],
   "author": { "vendor": "agy", "model": "gemini-4-neon-high" },
-  "changelog": [{ "date": "2026-11-27", "by": "agy/gemini-4-neon-high", "note": "first version: GPU Margolus falling-sand pixel physics driven by media and audio drops" }]
+  "changelog": [{ "date": "2026-11-27", "by": "agy/gemini-4-neon-high", "note": "first version: GPU Margolus falling-sand pixel physics driven by media and audio drops" }, { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "release(): frees its frame-sized textures / sim buffers when the engine evicts the scene (re-allocated fresh on the next frame)" }]
 }

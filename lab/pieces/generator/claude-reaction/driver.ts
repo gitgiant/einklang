@@ -2,11 +2,12 @@ import { definePiece, oklch, BAR_TICKS, type Palette } from '../../../api/index.
 
 // Gray-Scott reaction-diffusion. GPU state (not synced): two storage buffers of (A, B) per cell, ping-ponged.
 // Per frame: one advect pass (drift + seeds from every tick since the last frame), then `steps` sim steps
-// per elapsed tick, then the colour pass into the output.
+// per elapsed tick (two per dispatch: cs_step2), then the colour pass into the output. A fresh field is made on
+// the GPU (init.wgsl: 48 seeded discs) rather than filled on the CPU and uploaded.
 // With `in`, `luma` and `edges` wired (core-media) it runs media.wgsl instead: seeded from the picture's
 // contours, the regime mapped from its luma, wiped at each phrase start, drawn as the picture lit through it.
 
-const SIM_BYTES = 48 + 8 * 16 + 16, DRAW_BYTES = 32 + 8 * 16 + 16, MAX_SEEDS = 8, MAX_CATCHUP = 4, PHRASE = 4 * BAR_TICKS;
+const INIT_BYTES = 16 + 48 * 16, SIM_BYTES = 48 + 8 * 16 + 16, DRAW_BYTES = 32 + 8 * 16 + 16, MAX_SEEDS = 8, MAX_CATCHUP = 4, PHRASE = 4 * BAR_TICKS;
 
 export default definePiece({
   gpu: ({ device, shader }) => {
@@ -22,6 +23,14 @@ export default definePiece({
     const layout = device.createPipelineLayout({ bindGroupLayouts: [bgl] });
     const advect = device.createComputePipeline({ label: 'claude-reaction advect', layout, compute: { module: simMod, entryPoint: 'cs_advect' } });
     const step = device.createComputePipeline({ label: 'claude-reaction step', layout, compute: { module: simMod, entryPoint: 'cs_step' } });
+    const step2 = device.createComputePipeline({ label: 'claude-reaction step2', layout, compute: { module: simMod, entryPoint: 'cs_step2' } });
+    const initBgl = device.createBindGroupLayout({
+      label: 'claude-reaction init',
+      entries: [{ binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } }, { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } }],
+    });
+    const init = device.createComputePipeline({ label: 'claude-reaction init', layout: device.createPipelineLayout({ bindGroupLayouts: [initBgl] }), compute: { module: shader('init.wgsl'), entryPoint: 'cs_init' } });
+    const initU = device.createBuffer({ label: 'claude-reaction init u', size: INIT_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const initData = new ArrayBuffer(INIT_BYTES), iu = new Uint32Array(initData), ifl = new Float32Array(initData);
     const draw = device.createRenderPipeline({
       label: 'claude-reaction draw', layout: 'auto',
       vertex: { module: drawMod, entryPoint: 'vs_full' },
@@ -40,6 +49,7 @@ export default definePiece({
     const layoutM = device.createPipelineLayout({ bindGroupLayouts: [bgl, mediaBgl] });
     const advectM = device.createComputePipeline({ label: 'claude-reaction media advect', layout: layoutM, compute: { module: medMod, entryPoint: 'cs_advect' } });
     const stepM = device.createComputePipeline({ label: 'claude-reaction media step', layout: layoutM, compute: { module: medMod, entryPoint: 'cs_step' } });
+    const step2M = device.createComputePipeline({ label: 'claude-reaction media step2', layout: layoutM, compute: { module: medMod, entryPoint: 'cs_step2' } });
     const drawM = device.createRenderPipeline({
       label: 'claude-reaction media draw', layout: device.createPipelineLayout({ bindGroupLayouts: [drawBglM, mediaBgl] }),
       vertex: { module: medMod, entryPoint: 'vs_full' },
@@ -52,12 +62,13 @@ export default definePiece({
     const df = new Float32Array(DRAW_BYTES / 4);
 
     let W = 0, H = 0, cur = 0, lastTick = -Infinity;
-    let bufs: GPUBuffer[] = [], simBg: GPUBindGroup[] = [], drawBg: GPUBindGroup[] = [], drawBgM: GPUBindGroup[] = [];
+    let bufs: GPUBuffer[] = [], simBg: GPUBindGroup[] = [], drawBg: GPUBindGroup[] = [], drawBgM: GPUBindGroup[] = [], initBg: GPUBindGroup | null = null;
 
     const alloc = (w: number, h: number) => {
       for (const b of bufs) b.destroy();
       W = w; H = h; cur = 0;
       bufs = [0, 1].map((i) => device.createBuffer({ label: `claude-reaction cells ${i}`, size: w * h * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }));
+      initBg = device.createBindGroup({ layout: initBgl, entries: [{ binding: 0, resource: { buffer: initU } }, { binding: 1, resource: { buffer: bufs[0] } }] });
       simBg = [0, 1].map((i) => device.createBindGroup({
         layout: bgl,
         entries: [{ binding: 0, resource: { buffer: simU } }, { binding: 1, resource: { buffer: bufs[i] } }, { binding: 2, resource: { buffer: bufs[1 - i] } }],
@@ -72,17 +83,14 @@ export default definePiece({
       }));
     };
 
-    /** Fresh field: A = 1 everywhere, a scatter of B spots (seeded noise, the same on every host). */
-    const reset = (rand: (a: number, b?: number) => number, seed: number) => {
-      const cells = new Float32Array(W * H * 2);
-      for (let i = 0; i < W * H; i++) cells[i * 2] = 1;
-      for (let s = 0; s < 48; s++) {
-        const cx = rand(seed, s * 3) * W, cy = rand(seed, s * 3 + 1) * H, r = 2 + rand(seed, s * 3 + 2) * 5;
-        for (let y = Math.max(0, Math.floor(cy - r)); y < Math.min(H, cy + r); y++)
-          for (let x = Math.max(0, Math.floor(cx - r)); x < Math.min(W, cx + r); x++)
-            if (Math.hypot(x - cx, y - cy) < r) cells.set([0.5, 0.25], (y * W + x) * 2);
-      }
-      device.queue.writeBuffer(bufs[0], 0, cells);
+    /** Fresh field: A = 1 everywhere, a scatter of B spots (seeded noise, the same on every host), written by cs_init. */
+    const reset = (enc: GPUCommandEncoder, rand: (a: number, b?: number) => number, seed: number) => {
+      ifl.fill(0);
+      iu.set([W, H, 48, 0], 0);
+      for (let s = 0; s < 48; s++) ifl.set([rand(seed, s * 3) * W, rand(seed, s * 3 + 1) * H, 2 + rand(seed, s * 3 + 2) * 5, 0], 4 + s * 4);
+      device.queue.writeBuffer(initU, 0, initData);
+      const cp = enc.beginComputePass({ label: 'claude-reaction init' });
+      cp.setPipeline(init); cp.setBindGroup(0, initBg!); cp.dispatchWorkgroups(Math.ceil(W / 16), Math.ceil(H / 16)); cp.end();
       cur = 0;
     };
 
@@ -96,7 +104,7 @@ export default definePiece({
         let fresh = false;
         if (w !== W || h !== H) { alloc(w, h); fresh = true; }
         let ticks = tick - lastTick;
-        if (fresh || ticks < 0 || ticks > 120) { reset(rand, tick); ticks = 1; }
+        if (fresh || ticks < 0 || ticks > 120) { reset(enc, rand, tick); ticks = 1; }
         ticks = Math.min(ticks, MAX_CATCHUP);
         lastTick = tick;
 
@@ -131,9 +139,10 @@ export default definePiece({
           const cp = enc.beginComputePass({ label: 'claude-reaction' });
           if (med) cp.setBindGroup(1, med);
           cp.setPipeline(med ? advectM : advect); cp.setBindGroup(0, simBg[cur]); cp.dispatchWorkgroups(gx, gy); cur = 1 - cur;
-          cp.setPipeline(med ? stepM : step);
           const n = Math.max(1, Math.round(params.steps as number)) * ticks;
-          for (let i = 0; i < n; i++) { cp.setBindGroup(0, simBg[cur]); cp.dispatchWorkgroups(gx, gy); cur = 1 - cur; }
+          cp.setPipeline(med ? step2M : step2);
+          for (let i = 0; i + 1 < n; i += 2) { cp.setBindGroup(0, simBg[cur]); cp.dispatchWorkgroups(gx, gy); cur = 1 - cur; }
+          if (n & 1) { cp.setPipeline(med ? stepM : step); cp.setBindGroup(0, simBg[cur]); cp.dispatchWorkgroups(gx, gy); cur = 1 - cur; }
           cp.end();
         }
 
@@ -149,7 +158,9 @@ export default definePiece({
         else { rp.setPipeline(draw); rp.setBindGroup(0, drawBg[cur]); }
         rp.draw(3); rp.end();
       },
-      dispose: () => { for (const b of bufs) b.destroy(); simU.destroy(); drawU.destroy(); },
+      // off screen for a while (the engine evicts the scene): drop the grid; the next frame starts a fresh field
+      release: () => { for (const b of bufs) b.destroy(); bufs = []; W = H = 0; lastTick = -Infinity; },
+      dispose: () => { for (const b of bufs) b.destroy(); simU.destroy(); drawU.destroy(); initU.destroy(); },
       status: () => `${W}x${H} cells`,
     };
   },

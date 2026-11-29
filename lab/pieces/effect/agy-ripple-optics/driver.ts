@@ -355,6 +355,7 @@ export default definePiece({
         rp.draw(3);
         rp.end();
       },
+      release() { for (const b of bufs) b.destroy(); bufs = []; W = 0; },
       dispose() {
         for (const b of bufs) b.destroy();
         simU0.destroy();

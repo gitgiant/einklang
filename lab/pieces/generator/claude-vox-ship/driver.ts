@@ -100,6 +100,7 @@ export default definePiece({
         rp.setPipeline(cubes); rp.setBindGroup(0, cubeBg[shown]); rp.draw(36, ship.count);
         rp.end();
       },
+      release: () => { depth?.destroy(); depth = null; },
       dispose: () => { ubuf.destroy(); depth?.destroy(); for (const s of ships) s.buf.destroy(); },
       status: () => `${MODELS[shown].split('/').pop()} ${ships[shown].count} voxels`,
     };

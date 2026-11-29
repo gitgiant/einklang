@@ -75,6 +75,7 @@ export default definePiece({
         rp = enc.beginRenderPass({ colorAttachments: [{ view: out.out.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
         rp.setPipeline(up); rp.setBindGroup(0, upBg!); rp.draw(3); rp.end();
       },
+      release: () => { low?.destroy(); low = null; },
       dispose: () => { ubuf.destroy(); low?.destroy(); },
       status: () => `z ${z.toFixed(1)}`,
     };

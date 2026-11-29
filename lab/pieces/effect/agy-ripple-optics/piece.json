@@ -34,5 +34,5 @@
   "budget": { "ms": 1.1, "scales": "res" },
   "tags": ["media", "waves", "caustics", "prism", "lens", "optics", "simulation", "compute"],
   "author": { "vendor": "agy", "model": "gemini-4-neon-high" },
-  "changelog": [{ "date": "2026-11-27", "by": "agy/gemini-4-neon-high", "note": "first version: GPU 2D wave-tank caustic refraction, chromatic prism lenses, and thin-film interferometer driven by media and audio" }]
+  "changelog": [{ "date": "2026-11-27", "by": "agy/gemini-4-neon-high", "note": "first version: GPU 2D wave-tank caustic refraction, chromatic prism lenses, and thin-film interferometer driven by media and audio" }, { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "release(): frees its frame-sized textures / sim buffers when the engine evicts the scene (re-allocated fresh on the next frame)" }]
 }

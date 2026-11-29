@@ -171,6 +171,7 @@ export default definePiece({
         const rp = enc.beginRenderPass({ colorAttachments: [{ view: out.out.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
         rp.setPipeline(comp); rp.setBindGroup(0, compBg!); rp.draw(3); rp.end();
       },
+      release: () => { for (const b of bufs) b.destroy(); bufs = []; tex?.destroy(); tex = null; N = 0; },
       dispose: () => { for (const b of bufs) b.destroy(); simU.destroy(); drawU.destroy(); tex?.destroy(); },
       status: () => `${N} particles, ${GX}x${GY} grid`,
     };

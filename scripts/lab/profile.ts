@@ -70,13 +70,33 @@ export function statTable(rows: SwitchStat[]): string[] {
   ];
 }
 
+/** A scene's first frame on screen (a switch into it, a section change or evolve swap) above this warns in the gate. */
+export const FIRST_WARN_MS = 30;
+
+/**
+ * Warnings for rows about `ids` (scenes; a row names its scene) whose first frame took over `ms`, with
+ * where the time went: JS (piece drivers' CPU work on that frame), GPU (its passes) and the rest
+ * (waiting on the GPU process: pipeline compiles, allocation, memory pressure).
+ */
+export function slowFirst(r: ProfileReport, ids: string[], ms = FIRST_WARN_MS): string[] {
+  const rows = [...r.scenes, ...(r.acts ?? [])];
+  const mine = (label: string) => ids.some((id) => label === `${id}` || label.endsWith(`→ ${id}`) || label.startsWith(`${id}: `));
+  return rows.filter((x) => mine(x.label) && x.first > ms).map((x) => {
+    const gpu = x.firstGpu ?? 0, rest = Math.max(0, x.first - x.firstJs - gpu);
+    return `${x.label}: first frame ${ms0(x.first)} ms (> ${ms}): JS ${ms0(x.firstJs)}, GPU ${x.firstGpu === null ? 'n/a' : ms0(gpu)}, waiting ${ms0(rest)}`;
+  });
+}
+const ms0 = (v: number) => v.toFixed(1);
+
 export interface ProfileReport { adapter: string; res: string; timestamps: boolean; host?: boolean; cold: SwitchStat[]; scenes: SwitchStat[]; transitions: SwitchStat[]; acts?: SwitchStat[]; skipped: string[] }
 
 /**
  * Run the profile in `lab` (a page of its own: it reloads it for the cold start). `quick` (no GPU):
  * the cold and warm switch and two transitions only.
  */
-export async function profileShow(lab: Lab, o: { scenes: string[]; acts?: { scene: string; sections: string[] }[]; transitions: string[]; from: string; to: string; fixture?: string; quick?: boolean; res: string; log: (s: string) => void; host?: boolean }): Promise<ProfileReport> {
+export async function profileShow(lab: Lab, o: { scenes: string[]; acts?: { scene: string; sections: string[] }[]; transitions: string[]; from: string; to: string; fixture?: string; quick?: boolean; res: string; log: (s: string) => void; host?: boolean; first?: string[] }): Promise<ProfileReport> {
+  // `first` (the gate: the changed scenes) are profiled before the rest, while the page is fresh: a scene's
+  // textures stay allocated after it showed, so rows late in a long profile also measure that build-up
   await lab.reload();
   const fixture = o.fixture ?? 'techno', beat = TICKS_PER_BEAT;
   let tick = 600, timestamps = false;
@@ -95,21 +115,28 @@ export async function profileShow(lab: Lab, o: { scenes: string[]; acts?: { scen
   cold.push(...await one(`warm: the same switch again`, { from: o.from, to: o.to, trans: 'core-blend', ...long }));
   for (const c of cold) o.log(`profile: ${c.label.split(',')[0]}: first frame ${ms(c.first)} ms, worst ${ms(c.max)} ms`);
   const short = { before: 30, ticks: 4 * beat, after: 10 };
-  for (const s of o.quick ? [] : o.scenes.filter((x) => x !== o.from && x !== o.to)) {
+  const acts: SwitchStat[] = [];
+  const actsOf = async (a: { scene: string; sections: string[] }) => {
+    for (const to of a.sections.slice(1)) {
+      for (const pass of ['first', 'again']) {
+        acts.push(...await one(`${a.scene}: base → ${to} (${pass})`, { from: a.scene, to: a.scene, trans: 'core-blend', section: { from: a.sections[0], to }, before: 30, ticks: 4 * beat, after: 10 }));
+      }
+    }
+  };
+  const isEarly = (id: string) => !!o.first?.includes(id), done = new Set<string>();
+  // the changed scenes first (switch in, then their section changes), on the fresh page
+  for (const s of o.quick ? [] : o.scenes.filter((x) => x !== o.from && x !== o.to && isEarly(x))) {
+    scenes.push(...await one(`${o.from} → ${s}`, { from: o.from, to: s, trans: 'core-blend', ...short }));
+    for (const a of (o.acts ?? []).filter((x) => x.scene === s)) { await actsOf(a); done.add(a.scene); }
+  }
+  for (const s of o.quick ? [] : o.scenes.filter((x) => x !== o.from && x !== o.to && !isEarly(x))) {
     scenes.push(...await one(`${o.from} → ${s}`, { from: o.from, to: s, trans: 'core-blend', ...short }));
   }
   const effects = o.transitions.filter((t) => t !== CUT_ID); // a cut never draws a transition
   for (const t of o.quick ? effects.slice(0, 2) : effects) {
     transitions.push(...await one(t, { from: o.from, to: o.to, trans: t, before: 20, ticks: 4 * beat, after: 5 }));
   }
-  const acts: SwitchStat[] = [];
-  for (const a of o.acts ?? []) {
-    for (const to of a.sections.slice(1)) {
-      for (const pass of ['first', 'again']) {
-        acts.push(...await one(`${a.scene}: base → ${to} (${pass})`, { from: a.scene, to: a.scene, trans: 'core-blend', section: { from: a.sections[0], to }, before: 30, ticks: 4 * beat, after: 10 }));
-      }
-    }
-  }
+  for (const a of (o.acts ?? []).filter((x) => !done.has(x.scene))) await actsOf(a);
   return { adapter: lab.adapter, res: o.res, timestamps, ...(o.host ? { host: true } : {}), cold, scenes, transitions, acts, skipped };
 }
 

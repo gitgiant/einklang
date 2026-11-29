@@ -199,6 +199,8 @@ export default definePiece({
         rp.setPipeline(rod); rp.draw(6);
         rp.end();
       },
+      // the engine evicts this scene's textures after a while off screen: free ours, the next frame re-allocates (fresh)
+      release: () => { msaa?.destroy(); depth?.destroy(); msaa = depth = null; },
       dispose: () => { for (const b of P) b.destroy(); prev?.destroy(); rest?.destroy(); idx?.destroy(); msaa?.destroy(); depth?.destroy(); simU.destroy(); drawU.destroy(); },
       status: () => `${COLS}x${ROWS} cloth`,
     };
