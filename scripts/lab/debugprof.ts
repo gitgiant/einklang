@@ -23,6 +23,7 @@ export async function debugProfile(lab: Lab, items: { scene: string; sections: s
     tick += 30 + 4 * 28 + 11;
     if (r.ok && (++k % 12 === 0 || r.frames.find((x) => x.at === 0)!.wall > 40)) walk.push(`#${k} ${s}: first ${r.frames.find((x) => x.at === 0)!.wall.toFixed(0)} max ${Math.max(...r.frames.map((x) => x.wall)).toFixed(0)} | ${r.mem}`);
   }
+  await new Promise((r) => setTimeout(r, 15000));
   const outW = { name: 'DEBUG walk', classname: 'lab.debug', failure: walk.slice(-19).join('\n') };
   const beat = TICKS_PER_BEAT, out: { name: string; classname: string; failure: string }[] = [];
   const line = (label: string, fr: ProfileFrame[]) => {
