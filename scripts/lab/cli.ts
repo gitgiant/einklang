@@ -127,7 +127,9 @@ const save = (dir: string, r: RunResult, video: boolean) => {
   writeFileSync(join(dir, 'stats.json'), JSON.stringify({ ok: r.ok, error: r.error, errors: r.errors, adapter: r.adapter, msPerFrame: r.msPerFrame, frames: r.stats.map(({ thumb: _t, ...s }) => s) }, null, 1));
 };
 
-interface ItemResult { id: string; failures: string[]; notes: string[]; ms: number; dir: string }
+interface ItemResult { id: string; failures: string[]; notes: string[]; ms: number; dir: string; dbg?: { name: string; classname: string; failure: string }[] }
+const DBG_RAMP = ' .:-=+*#%@';
+const dbgArt = (th: number[]): string => { const rows: string[] = []; for (let y = 0; y < 36; y += 2) { let l = ''; for (let x = 0; x < 64; x++) { const v = (th[y * 64 + x] + th[(y + 1) * 64 + x]) / 2; l += DBG_RAMP[Math.min(9, Math.floor(v / 25.6))]; } rows.push(l); } return rows.join('\n'); };
 
 /** Render one scene/piece over fixtures with the checks; artifacts go to lab/out/<id>/. */
 async function check(lab: Lab, t: Target, fixtures: string[], seconds: number, opts: { video: boolean; budget: boolean; media?: RunOpts['media']; sections?: string }): Promise<ItemResult> {
@@ -136,10 +138,12 @@ async function check(lab: Lab, t: Target, fixtures: string[], seconds: number, o
   // SwiftShader is ~50x slower: fewer video frames there
   const base: Omit<RunOpts, 'scene' | 'fixture'> = { start: START, ticks, every: 10, sheet: 12, fps: opts.video ? (lab.cpu ? 15 : 30) : 0, videoWidth: 640, perfFrames: 0, media: opts.media, sections: opts.sections };
   const failures: string[] = [], notes: string[] = [], react: { fixture: string; reactivity: number }[] = [];
+  const dbg: { name: string; classname: string; failure: string }[] = [];
   let ms = 0;
   for (const [i, fx] of fixtures.entries()) {
     const r = await lab.run({ ...base, scene: t.scene, fixture: fx, perfFrames: i === 0 ? perf : 0 });
     save(join(dir, fx), r, opts.video);
+    if (fx !== 'quiet') for (const k of [3, 14, 26, 38, 45]) { const st = r.stats[k]; if (st) dbg.push({ name: `DBG ${t.id} ${fx} f${k}`, classname: 'lab.dbg', failure: `${fx} frame ${k} tick ${st.tick} ${st.section ?? ''} luma ${st.luma.toFixed(3)}\n${dbgArt(st.thumb)}` }); }
     const c = judgeRun(fx, r);
     failures.push(...c.failures.map((f) => `[${fx}] ${f}`)); notes.push(`[${fx}] ${c.notes.join(', ')}`);
     // a scene with sections: the run forced each in turn; judge each one's frames on its own too
@@ -169,7 +173,8 @@ async function check(lab: Lab, t: Target, fixtures: string[], seconds: number, o
     const f = judgeCost(ms, t.piece ? LIMITS.pieceMs : LIMITS.sceneMs, t.piece ? 'the piece' : 'the scene');
     if (f) failures.push(f);
   }
-  return { id: t.id, failures, notes, ms, dir };
+  dbg.unshift({ name: `DBG ${t.id} notes`, classname: 'lab.dbg', failure: [`ms ${ms.toFixed(3)}`, ...notes].join('\n') });
+  return { id: t.id, failures, notes, ms, dir, dbg };
 }
 
 /** A run's checked frames grouped by the section showing (empty for a scene without sections). */
@@ -454,7 +459,8 @@ async function main() {
         const md = await runProfile(w, h, v.transitions, v.scenes, { cpu: false, quick: false, gpuOnly: true, first: items.filter((i) => !i.piece && !i.transition).map((i) => i.id), warn });
         for (const l of md) say(l);
         for (const x of warn) say(`warning: ${x}`);
-        return [{ name: 'switch profile', classname: 'lab.profile', out: md.join('\n') },
+        const mine = md.filter((l) => l.startsWith('| switch') || l.includes('ps1'));
+        return [{ name: 'DBG profile', classname: 'lab.dbg', failure: [...mine, ...warn].join('\n') }, { name: 'switch profile', classname: 'lab.profile', out: md.join('\n') },
           ...(warn.length ? [{ name: 'first-frame warnings', classname: 'lab.profile', out: warn.join('\n') }] : [])];
       } catch (e) { say(`profile failed: ${(e as Error).message}`); return [{ name: 'switch profile', classname: 'lab.profile', out: `failed: ${(e as Error).message}` }]; }
     };
@@ -477,7 +483,7 @@ async function main() {
     if (gate) {
       if (lab.cpu) say('note: no GPU here, so the ms/frame budget was not enforced');
       const pr = await profile(lab.cpu);
-      writeJunit([...results.map((r) => ({ name: r.id, classname: 'lab.gate', failure: r.failures.length ? r.failures.join('\n') : undefined, time: r.ms / 1000 })), ...pr]);
+      writeJunit([...results.map((r) => ({ name: r.id, classname: 'lab.gate', failure: r.failures.length ? r.failures.join('\n') : undefined, time: r.ms / 1000 })), ...results.flatMap((r) => r.dbg ?? []), ...pr]);
       const md = ['# Lab gate', '', `WebGPU: ${lab.adapter}, ${w}x${h}, fixtures ${fixtures.join(', ')}`, '',
         ...results.flatMap((r) => [`## ${r.failures.length ? '✗' : '✓'} ${r.id}`, '', ...r.notes.map((n) => `- ${n}`), ...r.failures.map((f) => `- **${f}**`), '']),
         ...(pr[0]?.out ? [pr[0].out] : [])].join('\n');
