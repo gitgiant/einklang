@@ -1,0 +1,33 @@
+{
+  "id": "agy-cel-pastel",
+  "kind": "effect",
+  "name": "Pastel lo-fi cel shader",
+  "doc": "Cel-shades media or a scene into soft 3-band pastel tones with thin coloured ink outlines, cold-press paper grain, slow drifting cel clouds and sakura petals, chord-breathing pastel bloom, and bright onset sparkle pops.",
+  "ports": {
+    "in": {
+      "in": { "type": "tex", "doc": "source media image or video (e.g. core-media.out)" },
+      "luma": { "type": "mask", "optional": true, "doc": "optional brightness mask (core-media.luma)" },
+      "edges": { "type": "field", "optional": true, "doc": "optional edge gradient field (core-media.edges)" },
+      "palette": { "type": "palette", "optional": true, "doc": "pastel palette from dusky ink shadow to warm cream highlight" }
+    },
+    "out": {
+      "out": { "type": "tex" }
+    }
+  },
+  "params": {
+    "bands": { "type": "int", "default": 3, "min": 2, "max": 7, "doc": "number of soft pastel cel tone bands" },
+    "pastel_mix": { "type": "float", "default": 0.56, "min": 0.0, "max": 1.0, "doc": "blend from pastelized source hues toward curated pastel palette tones" },
+    "softness": { "type": "float", "default": 0.14, "min": 0.02, "max": 0.4, "doc": "feathered gouache softness across cel band edges" },
+    "outline": { "type": "float", "default": 0.85, "min": 0.0, "max": 2.0, "doc": "thin coloured ink outline strength" },
+    "outline_width": { "type": "float", "default": 1.25, "min": 0.6, "max": 3.0, "doc": "thin coloured outline thickness in screen pixels" },
+    "paper": { "type": "float", "default": 0.65, "min": 0.0, "max": 1.5, "doc": "cold-press paper grain and subtle cellulose fibre tooth" },
+    "clouds": { "type": "float", "default": 0.58, "min": 0.0, "max": 1.5, "doc": "slow drifting cel-shaded pastel clouds" },
+    "petals": { "type": "float", "default": 0.72, "min": 0.0, "max": 1.5, "doc": "drifting sakura petals swaying on the breeze" },
+    "bloom": { "type": "float", "default": 0.62, "min": 0.0, "max": 1.8, "doc": "gentle pastel bloom and backlit halo that breathes with the chords" },
+    "pop": { "type": "float", "default": 0.85, "min": 0.0, "max": 1.8, "doc": "bright pastel sparkle pops, bokeh rings, and bounce on onsets" },
+    "fallback_art": { "type": "bool", "default": false, "doc": "when no host media is picked, illustrate a lo-fi pastel sky and rolling hills" }
+  },
+  "budget": { "ms": 0.9, "scales": "res" },
+  "tags": ["cel", "toon", "pastel", "lofi", "paper", "clouds", "petals", "ink", "media"],
+  "author": { "vendor": "agy", "model": "gemini-4-neon-high" }
+}
