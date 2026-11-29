@@ -105,7 +105,7 @@ fn pattern(uv: vec2f) -> vec3f {
   let H = normalize(L + V);
   // satin: a broad, soft highlight
   let sheen = pow(max(dot(n, H), 0.0), 18.0) * 0.35;
-  let rim = pow(1.0 - abs(dot(n, V)), 3.0) * 0.25;
+  let rim = pow(max(1.0 - abs(dot(n, V)), 0.0), 3.0) * 0.25; // |n.V| can round past 1: pow of a negative is NaN
   var base = pattern(v.uv);
   // hem: a darker stitched band along the edges
   let e = min(min(v.uv.x, 1.0 - v.uv.x) * dr.grid.x / dr.grid.y, min(v.uv.y, 1.0 - v.uv.y));

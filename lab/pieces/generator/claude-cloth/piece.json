@@ -38,6 +38,7 @@
   "changelog": [
     { "date": "2026-11-26", "by": "claude/claude-opus-5-5", "note": "first version" },
     { "date": "2026-11-27", "by": "claude/claude-opus-5-5", "note": "music drives it much harder: quiet hangs nearly limp, bass flies it flat out, stronger onset gusts and flashes, light follows loudness" },
-    { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "release(): frees its frame-sized textures / sim buffers when the engine evicts the scene (re-allocated fresh on the next frame)" }
+    { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "release(): frees its frame-sized textures / sim buffers when the engine evicts the scene (re-allocated fresh on the next frame)" },
+    { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "fix a NaN pixel: the rim term took pow of a slightly negative base when the cloth faces the camera (|n.V| rounding past 1)" }
   ]
 }
