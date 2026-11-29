@@ -9,6 +9,7 @@ import { GpuSampler } from './gpusampler.ts';
 import { PerfReporter, type Shown } from './perfreport.ts';
 import type { PerfView } from './perfpanel.ts';
 import type { PerfReport } from '../core/perf.ts';
+import { setRenderLimit } from './media.ts';
 import {
   DROP_AT, FpsCap, MAX_DPR, MAX_FPS, SCALE_MODES, ScaleController, parseSettings,
   type MaxFps, type RenderSettings, type ScaleMemory, type ScaleMode, type ScaleView,
@@ -80,6 +81,8 @@ export class HostRender {
       return { adapter: gpu.adapterInfo, hz: this.refresh.hz, dpr: devicePixelRatio || 1, canvas: e.canvasSize, size: e.size, scale: e.drawnScale, mode: this.settings.mode };
     }) : null;
     document.addEventListener('visibilitychange', () => { this.last = 0; this.reporter?.gap(); });
+    // a shared tab / screen decodes no larger than the (capped) canvas
+    setRenderLimit(() => { const [w, h] = engines[0].canvasSize; return w ? [w, h] : null; });
     this.menu();
   }
 

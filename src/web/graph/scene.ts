@@ -103,7 +103,7 @@ export function graphScene(device: GPUDevice, g: SceneGraph, budget: Budget, reg
       if (trails) post = { ...post, decay: Math.max(post.decay, trails * Math.min(1, 6.4 * tr.p * (1 - tr.p))) };
     },
     prepare: (w, h) => { runner.prepare(w, h); if (mix) pairFor(w, h); },
-    warm: (enc, target, tick, F, pads, n) => runner.warmStep(enc, cpu.warmFrames(tick, F).map((x) => ({ ...x, target })), pads, n),
+    warm: (enc, target, tick, F, pads, n) => runner.warmStep(enc, target, cpu.warmJobs, tick, F, pads, n),
     release: () => { runner.freeTextures(); pair?.forEach((t) => t.destroy()); pair = null; },
     bench: runner.hasBench ? async () => (await runner.bench())! : undefined,
     invalidate: (t) => runner.invalidate(t),

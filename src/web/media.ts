@@ -299,8 +299,10 @@ export function capSize(w: number, h: number, maxW: number, maxH: number): [numb
   return k > 0 && k < 1 ? [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))] : [w, h];
 }
 
-/** This window in device pixels: the largest the render target gets. */
-const renderSize = (): [number, number] => [Math.round(innerWidth * (devicePixelRatio || 1)), Math.round(innerHeight * (devicePixelRatio || 1))];
+/** The page's canvas size when it caps it (hostrender.ts), else this window in device pixels: the largest the render target gets. */
+let renderLimit: (() => [number, number] | null) | null = null;
+export function setRenderLimit(f: () => [number, number] | null): void { renderLimit = f; }
+const renderSize = (): [number, number] => renderLimit?.() ?? [Math.round(innerWidth * (devicePixelRatio || 1)), Math.round(innerHeight * (devicePixelRatio || 1))];
 
 /**
  * The video of a shared tab / window / screen. Frames larger than the render target are scaled

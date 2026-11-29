@@ -9,7 +9,8 @@ import type { PieceDef } from '../../core/graph/types.ts';
 import { NO_FX } from '../../core/fx.ts';
 import { CPU_PORTS, TEX_FORMAT, isTexPort } from '../../../lab/api/index.ts';
 import { noHelpers, strHash, type Plan, type PlanNode, type CpuFrame } from '../../core/graph/eval.ts';
-import type { Socket } from '../../core/graph/scenecpu.ts';
+import type { Socket, WarmJob } from '../../core/graph/scenecpu.ts';
+import type { FeatureSource } from '../../core/features.ts';
 import type { Transition } from '../../core/transitions.ts';
 import { splitRef } from '../../core/graph/types.ts';
 import { shader } from '../gpu/gpu.ts';
@@ -246,13 +247,14 @@ export class GraphRunner {
   }
 
   /** A node's image outputs for this frame: its feedback texture (flipped when `flip`) or pooled ones (recorded in `pooled`). */
-  private outputs(a: Alt, key: string, w: number, h: number, pooled: Map<string, GPUTexture>, flip: boolean, noFb = false): Record<string, GPUTexture> {
+  /** `fb`: feedback outputs use the node's own pair ('own'), are left out ('skip': prepare at another size) or pooled ('pool': a warm-up). */
+  private outputs(a: Alt, key: string, w: number, h: number, pooled: Map<string, GPUTexture>, flip: boolean, fb: 'own' | 'skip' | 'pool' = 'own'): Record<string, GPUTexture> {
     const { run: r, pn } = a, m = pn.def.manifest, id = pn.node.id;
     const outTex: Record<string, GPUTexture> = {};
     for (const [p, s] of Object.entries(m.ports.out)) {
       if (!isTexPort(s.type)) continue;
-      if (r.kind === 'auto' && m.feedback) {
-        if (noFb) continue;
+      if (r.kind === 'auto' && m.feedback && fb !== 'pool') {
+        if (fb === 'skip') continue;
         r.fb ??= [0, 1].map(() => this.device.createTexture({ size: [w, h], format: TEX_FORMAT[s.type as 'tex'], label: `${id}.fb`, usage: usageOf(TEX_FORMAT[s.type as 'tex']) })) as [GPUTexture, GPUTexture];
         if (flip) r.cur ^= 1;
         outTex[p] = r.fb[r.cur];
@@ -287,8 +289,8 @@ export class GraphRunner {
     if (other) this.pool.resize(w, h); else this.size(w, h);
     const pooled = new Map<string, GPUTexture>();
     this.nodes.forEach((mn, i) => {
-      for (const a of mn.alts?.slice(1) ?? []) { const own = new Map<string, GPUTexture>(); this.outputs(a, mn.key, w, h, own, false, !!other); for (const t of own.values()) this.pool.put(t); }
-      this.outputs(mn, mn.key, w, h, pooled, false, !!other); this.release(i, pooled);
+      for (const a of mn.alts?.slice(1) ?? []) { const own = new Map<string, GPUTexture>(); this.outputs(a, mn.key, w, h, own, false, other ? 'skip' : 'own'); for (const t of own.values()) this.pool.put(t); }
+      this.outputs(mn, mn.key, w, h, pooled, false, other ? 'skip' : 'own'); this.release(i, pooled);
     });
     for (const t of pooled.values()) this.pool.put(t);
     if (other) { this.pool.resize(other[0], other[1]); this.prepared.add(key); }
@@ -406,31 +408,37 @@ export class GraphRunner {
    * Build ahead: draw the next `n` nodes that never ran (of any job in `jobs`: each plan, each socket
    * candidate) into `target` (small: what costs is the first run, not the pixels). A job runs up to its
    * last new node, its inputs first. Returns how many nodes are still cold (0 = all of them drew once).
-   * The pool's shown size is not kept: the engine only warms a scene that isn't drawing.
+   * The shown size, its pool bucket and feedback textures stay as they are (feedback nodes draw into
+   * pooled textures here, reading black as their previous frame).
    */
-  warmStep(enc: GPUCommandEncoder, jobs: Job[], pads: PadFx, n: number): number {
+  warmStep(enc: GPUCommandEncoder, target: GPUTexture, jobs: WarmJob[], tick: number, F: FeatureSource, pads: PadFx, n: number): number {
     let cold = 0, ran = false;
-    for (const job of jobs) {
-      const need = [...this.live([job]).keys()].sort((a, b) => a - b);
-      const fresh = need.filter((i) => !this.warmed.has(this.altsOf(this.nodes[i], job).cur));
-      if (!fresh.length) continue;
-      if (ran || n <= 0) { cold += fresh.length; continue; }
+    for (const wj of jobs) {
+      if (this.warmDone.has(wj)) continue;
+      // cheap first: any cold node at all in its plan (with its pick)?
+      const P = this.plans[wj.plan], pick = { plan: wj.plan, target, frame: null as unknown as CpuFrame, pick: wj.pick };
+      const maybe = [...new Set(P.at.values())].filter((i) => !this.warmed.has(this.altsOf(this.nodes[i], pick).cur));
+      if (!maybe.length) { this.warmDone.add(wj); continue; }
+      if (ran || n <= 0) { cold += maybe.length; continue; }
+      const job: Job = { ...pick, frame: wj.frame(tick, F) };
+      const fresh = [...this.live([job]).keys()].sort((a, b) => a - b).filter((i) => !this.warmed.has(this.altsOf(this.nodes[i], job).cur));
+      if (!fresh.length) { this.warmDone.add(wj); continue; } // what's cold isn't drawn by this job (an unselected branch)
       const take = fresh.slice(0, n);
-      this.encodeJobs(enc, [job], pads, take[take.length - 1] + 1);
+      this.encodeJobs(enc, [job], pads, take[take.length - 1] + 1, true);
       cold += fresh.length - take.length; n -= take.length; ran = true;
     }
-    this.sized = ''; // the next real frame (or prepare) sizes again
     return cold;
   }
+  private warmDone = new WeakSet<WarmJob>();
 
   /**
    * Encode one frame of each job's plan into its target; nodes the plans share run once. `limit`: only
    * the first `limit` merged nodes (dependencies come first, so each one's inputs ran): the engine's
    * warm-up builds a scene a few nodes per frame. A target gets its copy only when its output ran.
    */
-  encodeJobs(enc: GPUCommandEncoder, jobs: Job[], pads: PadFx = NO_FX, limit = Infinity): void {
-    const w = jobs[0].target.width, h = jobs[0].target.height;
-    this.size(w, h);
+  encodeJobs(enc: GPUCommandEncoder, jobs: Job[], pads: PadFx = NO_FX, limit = Infinity, warm = false): void {
+    const w = jobs[0].target.width, h = jobs[0].target.height, shown = warm && this.pool.w ? [this.pool.w, this.pool.h] as const : null;
+    if (warm) this.pool.resize(w, h); else this.size(w, h);
     const need = this.live(jobs);
     /** Values produced this frame by "key.port": textures, particles, geo. */
     const gpuVals = new Map<string, unknown>();
@@ -443,7 +451,7 @@ export class GraphRunner {
       this.warmed.add(cur); if (old) this.warmed.add(old);
       if (old && live.job.blend) this.runSwap(enc, mn, cur, old, live, gpuVals, pooled, pads, w, h);
       else {
-        const outTex = this.outputs(cur, mn.key, w, h, pooled, true);
+        const outTex = this.outputs(cur, mn.key, w, h, pooled, !warm, warm ? 'pool' : 'own');
         for (const [p, t] of Object.entries(outTex)) gpuVals.set(`${mn.key}.${p}`, t);
         for (const [p, v] of Object.entries(this.runOne(enc, cur, live.frame, gpuVals, outTex, pads, w, h))) gpuVals.set(`${mn.key}.${p}`, v);
       }
@@ -455,6 +463,7 @@ export class GraphRunner {
       if (out) enc.copyTextureToTexture({ texture: out }, { texture: job.target }, [w, h]);
     }
     for (const t of pooled.values()) this.pool.put(t);
+    if (shown) this.pool.resize(shown[0], shown[1]);
   }
 
   private runAuto(enc: GPUCommandEncoder, r: AutoRun, ins: Record<string, unknown>, out: Record<string, GPUTexture>, params: Record<string, ParamValue>, frame: CpuFrame, w: number, h: number): void {
@@ -462,7 +471,7 @@ export class GraphRunner {
     writeAuto(r.L, r.data, w, h, b.time, b.sub, b.audio, b.tick, params, pal);
     this.device.queue.writeBuffer(r.ubuf, 0, r.data);
     const target = Object.values(out)[0];
-    const texOf = (n: string) => (n === 'prev' ? r.fb![r.cur ^ 1] : (ins[n] as GPUTexture | undefined) ?? this.black);
+    const texOf = (n: string) => (n === 'prev' ? (r.fb?.[r.cur ^ 1] ?? this.black) : (ins[n] as GPUTexture | undefined) ?? this.black);
     const bg = this.device.createBindGroup({
       layout: r.bgl,
       entries: [
