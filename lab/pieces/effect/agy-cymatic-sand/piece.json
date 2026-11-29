@@ -33,9 +33,5 @@
   "budget": { "ms": 1.4, "scales": "n" },
   "tags": ["media", "chladni", "cymatics", "sand", "particles", "physics", "simulation", "compute"],
   "author": { "vendor": "agy", "model": "gemini-4-neon-high" },
-<<<<<<< HEAD
-  "changelog": [{ "date": "2026-11-27", "by": "agy/gemini-4-neon-high", "note": "first version: GPU particle Chladni & cymatic sand simulation coupling pitch-driven standing waves with media edge contours" }, { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "release(): frees its frame-sized textures / sim buffers when the engine evicts the scene (re-allocated fresh on the next frame)" }]
-=======
-  "changelog": [{ "date": "2026-11-27", "by": "agy/gemini-4-neon-high", "note": "first version: GPU particle Chladni & cymatic sand simulation coupling pitch-driven standing waves with media edge contours" }, { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "grains splat into an accumulator of at most 1080p's area (lab/api gridSize), sampled up: 4K costs what 1080p does; unchanged at or under 1080p" }]
->>>>>>> d1ed9f2 (perf for slow 4K hosts: held outgoing scene, 60 fps cap with even pacing, post skips, capped piece grids)
+  "changelog": [{ "date": "2026-11-27", "by": "agy/gemini-4-neon-high", "note": "first version: GPU particle Chladni & cymatic sand simulation coupling pitch-driven standing waves with media edge contours" }, { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "release(): frees its frame-sized textures / sim buffers when the engine evicts the scene (re-allocated fresh on the next frame)" }, { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "grains splat into an accumulator of at most 1080p's area (lab/api gridSize), sampled up: 4K costs what 1080p does; unchanged at or under 1080p" }]
 }
