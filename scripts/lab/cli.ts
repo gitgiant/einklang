@@ -143,7 +143,7 @@ async function check(lab: Lab, t: Target, fixtures: string[], seconds: number, o
   for (const [i, fx] of fixtures.entries()) {
     const r = await lab.run({ ...base, scene: t.scene, fixture: fx, perfFrames: i === 0 ? perf : 0 });
     save(join(dir, fx), r, opts.video);
-    if (fx !== 'quiet') for (const k of [3, 14, 26, 38, 45]) { const st = r.stats[k]; if (st) dbg.push({ name: `DBG ${t.id} ${fx} f${k}`, classname: 'lab.dbg', failure: `${fx} frame ${k} tick ${st.tick} ${st.section ?? ''} luma ${st.luma.toFixed(3)}\n${dbgArt(st.thumb)}` }); }
+    if (fx === 'techno' && !t.piece) for (const k of [4, 12, 20, 28, 36, 44]) { const st = r.stats[k]; if (st) dbg.push({ name: `DBG ${t.id} ${fx} f${k}`, classname: 'lab.dbg', failure: `${fx} frame ${k} tick ${st.tick} ${st.section ?? ''} luma ${st.luma.toFixed(3)}\n${dbgArt(st.thumb)}` }); }
     const c = judgeRun(fx, r);
     failures.push(...c.failures.map((f) => `[${fx}] ${f}`)); notes.push(`[${fx}] ${c.notes.join(', ')}`);
     // a scene with sections: the run forced each in turn; judge each one's frames on its own too
@@ -173,7 +173,7 @@ async function check(lab: Lab, t: Target, fixtures: string[], seconds: number, o
     const f = judgeCost(ms, t.piece ? LIMITS.pieceMs : LIMITS.sceneMs, t.piece ? 'the piece' : 'the scene');
     if (f) failures.push(f);
   }
-  dbg.unshift({ name: `DBG ${t.id} notes`, classname: 'lab.dbg', failure: [`ms ${ms.toFixed(3)}`, ...notes].join('\n') });
+  if (!t.piece) dbg.unshift({ name: `DBG ${t.id} notes`, classname: 'lab.dbg', failure: [`ms ${ms.toFixed(3)}`, ...notes].join('\n') });
   return { id: t.id, failures, notes, ms, dir, dbg };
 }
 
