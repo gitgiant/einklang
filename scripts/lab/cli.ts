@@ -409,34 +409,6 @@ async function main() {
     for (const l of md) say(l);
     return;
   }
-  if (cmd === 'gate' && !flag('no-dbg')) {
-    // DEBUG (reverted): 4K switch profile summaries as failures
-    const v = await validate();
-    const cases: { name: string; classname: string; failure: string }[] = [];
-    const f2 = (x: number) => x.toFixed(1);
-    const med = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
-    for (const [w, h, live] of [[3840, 2160, 1], [3840, 2160, 0]]) {
-      const M = live ? 'BEFORE (A live, old post)' : 'AFTER (A held, post skips)';
-      try {
-        const lab = await openLab({ width: w, height: h, cpu: false, cold: true, log: say });
-        let r: any;
-        try { r = await profileShow(lab, { scenes: v.scenes.map((s) => s.id), acts: [], transitions: v.transitions, from: TRANS_FROM, to: TRANS_TO, res: `${w}x${h}`, quick: false, log: say, host: true, live: !!live }); } finally { await lab.close(); }
-        const sec = (x: any, k: string) => (x.gpu ? f2(x.gpu[k] ?? 0) : '-');
-        const row = (x: any) => `${x.label.slice(0, 34)} first ${f2(x.first)} p50 ${f2(x.p50)} p95 ${f2(x.p95)} max ${f2(x.max)} A ${f2(x.before)} B ${f2(x.after)} gpu a/b/mix/post ${sec(x, 'a')}/${sec(x, 'b')}/${sec(x, 'mix')}/${sec(x, 'post')}`;
-        const tr = r.transitions, sc = r.scenes;
-        const sum = (xs: any[], n: string) => `${n}: n ${xs.length} med p50 ${f2(med(xs.map((x) => x.p50)))} med p95 ${f2(med(xs.map((x) => x.p95)))} worst p95 ${f2(Math.max(...xs.map((x) => x.p95)))} med first ${f2(med(xs.map((x) => x.first)))} med B ${f2(med(xs.map((x) => x.after)))} med gpu a ${f2(med(xs.map((x) => x.gpu?.a ?? 0)))} b ${f2(med(xs.map((x) => x.gpu?.b ?? 0)))} mix ${f2(med(xs.map((x) => x.gpu?.mix ?? 0)))} post ${f2(med(xs.map((x) => x.gpu?.post ?? 0)))}`;
-        cases.push({ name: `dbg ${live} ${w}x${h} summary`, classname: 'dbg', failure: [`DEBUG ${M} ${r.adapter} ${r.res} ts ${r.timestamps}`, sum(tr, 'transitions'), sum(sc, 'into scenes'), ...r.cold.map(row), ...tr.slice(0, 12).map(row)].join('\n') });
-        cases.push({ name: `dbg ${live} ${w}x${h} trans2`, classname: 'dbg', failure: [`DEBUG ${M} transitions cont.`, ...tr.slice(12, 30).map(row)].join('\n') });
-        const byB = [...sc].sort((a, b) => b.after - a.after);
-        cases.push({ name: `dbg ${live} ${w}x${h} heavy`, classname: 'dbg', failure: [`DEBUG ${M} scenes by B alone p50`, ...byB.slice(0, 18).map((x: any) => `${x.label.split('→ ')[1]} B ${f2(x.after)} gpu b ${sec(x, 'b')} p95 ${f2(x.p95)} first ${f2(x.first)}`)].join('\n') });
-        cases.push({ name: `dbg ${live} ${w}x${h} heavy2`, classname: 'dbg', failure: [`DEBUG ${M} scenes by B 19-36`, ...byB.slice(18, 36).map((x: any) => `${x.label.split('→ ')[1]} B ${f2(x.after)} gpu b ${sec(x, 'b')} p95 ${f2(x.p95)}`)].join('\n') });
-        const byP = [...sc].sort((a, b) => b.p95 - a.p95);
-        cases.push({ name: `dbg ${live} ${w}x${h} p95`, classname: 'dbg', failure: [`DEBUG ${M} scenes by transition p95`, ...byP.slice(0, 18).map((x: any) => `${x.label.split('→ ')[1]} p95 ${f2(x.p95)} p50 ${f2(x.p50)} A ${f2(x.before)} B ${f2(x.after)} gpu a/b ${sec(x, 'a')}/${sec(x, 'b')}`)].join('\n') });
-      } catch (e) { cases.push({ name: `dbg ${live} ${w}x${h}`, classname: 'dbg', failure: `DEBUG failed ${(e as Error).stack}` }); }
-    }
-    writeJunit(cases);
-    process.exit(1);
-  }
   if (cmd === 'render' || cmd === 'gate') {
     const v = await validate();
     if (v.errors.length) {
