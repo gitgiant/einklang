@@ -70,5 +70,6 @@
   "author": {
     "vendor": "agy",
     "model": "gemini-4-neon-medium"
-  }
+  },
+  "changelog": [{ "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "release(): frees its frame-sized textures / sim buffers when the engine evicts the scene (re-allocated fresh on the next frame)" }]
 }

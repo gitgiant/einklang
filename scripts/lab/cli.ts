@@ -16,7 +16,8 @@
 //                                  (a transition: no audio check, budget 2 ms over core-blend)
 //                                  a scene with sections renders base and then each variant in turn (forced) and
 //                                  each one is also judged on its own frames
-//                                  then (GPU only, skip with --no-profile) the switch profile below, into the log and gate.md
+//                                  then (GPU only, skip with --no-profile) the switch profile below, into the log and gate.md:
+//                                  the changed scenes first, warning when one's first frame on screen is over 30 ms
 //   profile [--quick] [--res 1920x1080] [--host-mode]   switch profile (scripts/lab/profile.ts): frame ms p50/p95/max over a scene
 //                                  switch, the first-frame hitch, GPU ms per pass section (timestamp queries), and every
 //                                  section change of the scenes with sections; --host-mode: the engine as the pages
@@ -64,7 +65,7 @@ import { parseVotes } from '../../src/core/votes.ts';
 import '../../src/server/transitions.ts'; // installs the transition registry
 import { transitions } from '../../src/core/transitions.ts';
 import { openLab, type Lab } from './browser.ts';
-import { profileMd, profileShow } from './profile.ts';
+import { FIRST_WARN_MS, profileMd, profileShow, slowFirst } from './profile.ts';
 import { judgeCost, judgeReactive, judgeRun, junit, reactivity, LIMITS } from './checks.ts';
 import { validateScene } from '../../src/core/graph/validate.ts';
 import { sectionIds } from '../../src/core/graph/sections.ts';
@@ -201,14 +202,19 @@ async function checkTransition(lab: Lab, id: string, fixtures: string[], seconds
   return { id, failures, notes, ms, dir };
 }
 
-/** The switch profile in a browser of its own (cold: no shader cache); markdown lines, also in lab/out/profile.md. */
-async function runProfile(w: number, h: number, transitions: string[], all: SceneGraph[], o: { cpu: boolean; quick: boolean; gpuOnly?: boolean; host?: boolean }): Promise<string[]> {
+/**
+ * The switch profile in a browser of its own (cold: no shader cache); markdown lines, also in lab/out/profile.md.
+ * `first`: scenes profiled first, on the fresh page; `warn` gets a line for each of them whose first frame is slow.
+ */
+async function runProfile(w: number, h: number, transitions: string[], all: SceneGraph[], o: { cpu: boolean; quick: boolean; gpuOnly?: boolean; host?: boolean; first?: string[]; warn?: string[] }): Promise<string[]> {
   const scenes = all.map((s) => s.id), acts = all.filter((s) => s.sections || s.evolve).map((s) => ({ scene: s.id, sections: sectionIds(s) }));
   const lab = await openLab({ width: w, height: h, cpu: o.cpu, cold: true, log: say });
   try {
     if (lab.cpu && o.gpuOnly) return ['## Switch profile', '', 'skipped: no GPU here', ''];
-    const r = await profileShow(lab, { scenes, acts, transitions, from: TRANS_FROM, to: TRANS_TO, res: `${w}x${h}`, quick: o.quick || lab.cpu, log: say, host: o.host });
-    const md = profileMd(r);
+    const r = await profileShow(lab, { scenes, acts, transitions, from: TRANS_FROM, to: TRANS_TO, res: `${w}x${h}`, quick: o.quick || lab.cpu, log: say, host: o.host, first: o.first });
+    const warn = o.first ? slowFirst(r, o.first) : [];
+    o.warn?.push(...warn);
+    const md = [...(warn.length ? [`## First-frame warnings (over ${FIRST_WARN_MS} ms)`, '', ...warn.map((x) => `- ${x}`), ''] : []), ...profileMd(r)];
     mkdirSync(OUT, { recursive: true });
     writeFileSync(join(OUT, 'profile.md'), md.join('\n') + '\n');
     writeFileSync(join(OUT, 'profile.json'), JSON.stringify(r, null, 1));
@@ -438,13 +444,17 @@ async function main() {
       if (!positional[1]) throw new Error('usage: render <scene|piece|transition> [--fixture f|all] [--seconds n] [--res WxH] [--cpu] [--no-video]');
       items = [target(positional[1], v.reg, v.scenes, v.transitions)];
     }
-    // the switch profile goes into every gate on a GPU (numbers only, never a failure)
+    // the switch profile goes into every gate on a GPU (numbers only, never a failure): changed scenes first,
+    // on the fresh page, with a warning for each whose first frame on screen is over FIRST_WARN_MS
     const profile = async (cpu: boolean): Promise<{ name: string; classname: string; out?: string; failure?: string }[]> => {
       if (!gate || cpu || flag('no-profile')) return [];
       try {
-        const md = await runProfile(w, h, v.transitions, v.scenes, { cpu: false, quick: false, gpuOnly: true });
+        const warn: string[] = [];
+        const md = await runProfile(w, h, v.transitions, v.scenes, { cpu: false, quick: false, gpuOnly: true, first: items.filter((i) => !i.piece && !i.transition).map((i) => i.id), warn });
         for (const l of md) say(l);
-        return [{ name: 'switch profile', classname: 'lab.profile', out: md.join('\n')}];
+        for (const x of warn) say(`warning: ${x}`);
+        return [{ name: 'switch profile', classname: 'lab.profile', out: md.join('\n') },
+          ...(warn.length ? [{ name: 'first-frame warnings', classname: 'lab.profile', out: warn.join('\n') }] : [])];
       } catch (e) { say(`profile failed: ${(e as Error).message}`); return [{ name: 'switch profile', classname: 'lab.profile', out: `failed: ${(e as Error).message}` }]; }
     };
     if (!items.length) {
