@@ -90,13 +90,14 @@ export default definePiece({
           rp.setPipeline(pipe(entry, target.format)); rp.setBindGroup(0, bg, [slot * SLOT]); rp.draw(3); rp.end();
         };
         let base = src;
-        if (p.decay > 0) {
+        const OLD = (globalThis as unknown as { __ekOldPost?: boolean }).__ekOldPost === true; // DEBUG
+        if (p.decay > 0 || OLD) {
           const prev = history ? T.trail[cur] : src, next = T.trail[cur ^ 1];
           cur ^= 1;
           pass('fs_feedback', 0, next, src, prev);
           base = next; history = true;
         } else history = false;
-        const glow = p.bloom !== 0;
+        const glow = p.bloom !== 0 || OLD;
         if (glow) {
           pass('fs_bright', 1, T.bloomA, base, base);
           pass('fs_blur', 2, T.bloomB, T.bloomA, T.bloomA);
