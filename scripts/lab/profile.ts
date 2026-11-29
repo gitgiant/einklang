@@ -17,6 +17,8 @@ export interface SwitchStat {
   label: string;
   /** Wall ms (serialized: encode + submit + GPU) of the first transition frame. */
   first: number;
+  /** That frame's JS ms (state + encode + submit) and GPU ms (all its timed passes; null without timestamps). */
+  firstJs: number; firstGpu: number | null;
   /** Over the transition frames. */
   p50: number; p95: number; max: number; maxAt: number;
   /** A alone before the switch, B alone after (p50). */
@@ -48,37 +50,40 @@ export function summarize(label: string, frames: readonly ProfileFrame[], ticks:
   for (const f of tr) if (f.wall > max) { max = f.wall; maxAt = f.at; }
   const gpuRows = steady.map((f) => f.gpu).filter((g): g is Record<string, number> => !!g);
   return {
-    label, first: tr[0]?.wall ?? 0, p50: pct(walls, 0.5), p95: pct(walls, 0.95), max, maxAt,
+    label, first: tr[0]?.wall ?? 0, firstJs: tr[0]?.js ?? 0,
+    firstGpu: tr[0]?.gpu ? Object.values(tr[0].gpu).reduce((a, b) => a + b, 0) : null, p50: pct(walls, 0.5), p95: pct(walls, 0.95), max, maxAt,
     before: pct(before.slice(Math.floor(before.length / 2)).map((f) => f.wall), 0.5), after: pct(after.map((f) => f.wall), 0.5),
     gpu: gpuRows.length ? mean(gpuRows) : null, cpu: mean(steady.map((f) => f.cpu)), frames: tr.length,
   };
 }
 
 const ms = (v: number) => v.toFixed(2);
+/** e.g. `142.10 (3.20 / 4.05)`: what isn't JS or GPU passes is waiting (allocation, residency, the GPU process). */
+const firstCell = (r: SwitchStat) => `${ms(r.first)} (${ms(r.firstJs)} / ${r.firstGpu === null ? 'n/a' : ms(r.firstGpu)})`;
 const sections = (r: Record<string, number> | null, keys: string[]) => (r ? keys.map((k) => ms(r[k] ?? 0)).join(' / ') : 'n/a');
 
 export function statTable(rows: SwitchStat[]): string[] {
   return [
-    '| switch | A alone p50 | first frame | p50 | p95 | max (at tick) | B alone p50 | GPU a / b / mix / post | CPU a / b / mix / post |',
+    '| switch | A alone p50 | first frame (JS / GPU) | p50 | p95 | max (at tick) | B alone p50 | GPU a / b / mix / post | CPU a / b / mix / post |',
     '|---|---:|---:|---:|---:|---:|---:|---|---|',
-    ...rows.map((r) => `| ${r.label} | ${ms(r.before)} | ${ms(r.first)} | ${ms(r.p50)} | ${ms(r.p95)} | ${ms(r.max)} (${r.maxAt}) | ${ms(r.after)} | ${sections(r.gpu, ['a', 'b', 'mix', 'post'])} | ${sections(r.cpu, ['a', 'b', 'mix', 'post'])} |`),
+    ...rows.map((r) => `| ${r.label} | ${ms(r.before)} | ${firstCell(r)} | ${ms(r.p50)} | ${ms(r.p95)} | ${ms(r.max)} (${r.maxAt}) | ${ms(r.after)} | ${sections(r.gpu, ['a', 'b', 'mix', 'post'])} | ${sections(r.cpu, ['a', 'b', 'mix', 'post'])} |`),
   ];
 }
 
-export interface ProfileReport { adapter: string; res: string; timestamps: boolean; cold: SwitchStat[]; scenes: SwitchStat[]; transitions: SwitchStat[]; acts?: SwitchStat[]; skipped: string[] }
+export interface ProfileReport { adapter: string; res: string; timestamps: boolean; host?: boolean; cold: SwitchStat[]; scenes: SwitchStat[]; transitions: SwitchStat[]; acts?: SwitchStat[]; skipped: string[] }
 
 /**
  * Run the profile in `lab` (a page of its own: it reloads it for the cold start). `quick` (no GPU):
  * the cold and warm switch and two transitions only.
  */
-export async function profileShow(lab: Lab, o: { scenes: string[]; acts?: { scene: string; sections: string[] }[]; transitions: string[]; from: string; to: string; fixture?: string; quick?: boolean; res: string; log: (s: string) => void }): Promise<ProfileReport> {
+export async function profileShow(lab: Lab, o: { scenes: string[]; acts?: { scene: string; sections: string[] }[]; transitions: string[]; from: string; to: string; fixture?: string; quick?: boolean; res: string; log: (s: string) => void; host?: boolean }): Promise<ProfileReport> {
   await lab.reload();
   const fixture = o.fixture ?? 'techno', beat = TICKS_PER_BEAT;
   let tick = 600, timestamps = false;
   const skipped: string[] = [];
   /** One profiled switch; a row that can't run (a scene the page skipped, say) is logged and left out. */
   const one = async (label: string, x: Omit<ProfileOpts, 'fixture' | 'start'>): Promise<SwitchStat[]> => {
-    const r = await lab.profile({ ...x, fixture, start: tick, sub: 128 });
+    const r = await lab.profile({ ...x, fixture, start: tick, sub: 128, ...(o.host ? { host: true } : {}) });
     tick += x.before + x.ticks + x.after + 1;
     if (!r.ok) { o.log(`profile ${label}: ${r.error}`); skipped.push(`${label}: ${r.error}`); return []; }
     timestamps = r.timestamps;
@@ -105,20 +110,20 @@ export async function profileShow(lab: Lab, o: { scenes: string[]; acts?: { scen
       }
     }
   }
-  return { adapter: lab.adapter, res: o.res, timestamps, cold, scenes, transitions, acts, skipped };
+  return { adapter: lab.adapter, res: o.res, timestamps, ...(o.host ? { host: true } : {}), cold, scenes, transitions, acts, skipped };
 }
 
 export function profileMd(r: ProfileReport): string[] {
   return [
     '## Switch profile', '',
-    `${r.adapter}, ${r.res}; frames timed one by one (encode + submit + GPU done), ms. GPU per section from timestamp queries: ${r.timestamps ? 'yes' : 'not available here'}.`,
+    `${r.adapter}, ${r.res}${r.host ? ', host mode (warm-up ahead of each switch, 4 scenes keep their textures)' : ''}; frames timed one by one (encode + submit + GPU done), ms. GPU per section from timestamp queries: ${r.timestamps ? 'yes' : 'not available here'}.`,
     'Sections: a = outgoing scene, b = incoming scene, mix = core-transition, post = core-post (+ canvas).', '',
     '### First switch', '', ...statTable(r.cold), '',
     ...(r.scenes.length ? ['### Into each scene (its first time on screen, core-blend 4 beats)', '', ...statTable(r.scenes), ''] : []),
     '### Each transition (radial → tunnel, 4 beats, warm)', '', ...statTable(r.transitions), '',
     ...(r.acts?.length ? ['### Section changes (inside one scene, its own transition; columns: scene / post)', '',
-      '| change | before p50 | first frame | p50 | p95 | max (at tick) | after p50 | GPU scene / post | CPU scene / post |', '|---|---:|---:|---:|---:|---:|---:|---|---|',
-      ...r.acts.map((x) => `| ${x.label} | ${ms(x.before)} | ${ms(x.first)} | ${ms(x.p50)} | ${ms(x.p95)} | ${ms(x.max)} (${x.maxAt}) | ${ms(x.after)} | ${sections(x.gpu, ['scene', 'post'])} | ${sections(x.cpu, ['scene', 'post'])} |`), ''] : []),
+      '| change | before p50 | first frame (JS / GPU) | p50 | p95 | max (at tick) | after p50 | GPU scene / post | CPU scene / post |', '|---|---:|---:|---:|---:|---:|---:|---|---|',
+      ...r.acts.map((x) => `| ${x.label} | ${ms(x.before)} | ${firstCell(x)} | ${ms(x.p50)} | ${ms(x.p95)} | ${ms(x.max)} (${x.maxAt}) | ${ms(x.after)} | ${sections(x.gpu, ['scene', 'post'])} | ${sections(x.cpu, ['scene', 'post'])} |`), ''] : []),
     ...(r.skipped.length ? ['Not profiled:', '', ...r.skipped.map((x) => `- ${x}`), ''] : []),
   ];
 }

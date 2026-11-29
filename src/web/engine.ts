@@ -13,8 +13,26 @@ import { mixPost, type PostParams } from '../core/post.ts';
 import { FLOW_N_DEFAULT, sceneAt, type SceneSched } from '../core/protocol.ts';
 import { transEntry, transHash, transitionAt, type Transition } from '../core/transitions.ts';
 import type { FrameProfiler } from './gpu/profile.ts';
+import { canvasSize, internalSize, type ScaleView } from './renderscale.ts';
 
 const HDR: GPUTextureFormat = 'rgba16float';
+/** Target sets (scene + transition pair) kept by size: the shown one, a transition's, one more. */
+const TARGET_SIZES = 3;
+/** What warm-ups draw into: the cost of a scene's first frame is its setup, not its pixels. */
+const WARM_W = 128, WARM_H = 72;
+
+/**
+ * A host's render size (renderscale.ts): the canvas's pixel-ratio and area caps, and the scale the
+ * scenes, mix and post draw at inside it (the post's composite upscales into the canvas).
+ */
+export interface Sizing {
+  maxDpr: number;
+  capPx: number;
+  /** The scale for a frame showing `v`; `fullPx` = the canvas's pixels. */
+  scale(v: ScaleView, fullPx: number): number;
+  /** The scale `v` would get, without committing: sizes a pending switch's targets ahead. */
+  peek?(v: ScaleView): number;
+}
 
 /** A piece run directly by the show graph (transition, post), outside any scene. */
 function showNode(device: GPUDevice, id: string, budget: Budget): GpuInstance {
@@ -45,9 +63,37 @@ export class Engine {
   transition: Transition | null = null;
   /** When set, each frame records CPU (and GPU) ms per section: scene | a, b, mix | post. */
   profiler: FrameProfiler | null = null;
+  /** Host sizing; null (the lab) = every pass at the canvas's full device pixels, as before. */
+  sizing: Sizing | null = null;
+  /** Last frame: the scenes' size, the canvas's, and the scale. */
+  size: [number, number] = [0, 0];
+  canvasSize: [number, number] = [0, 0];
+  drawnScale = 1;
+  /**
+   * Build scenes ahead (off in the lab): the pending switch's scene, else `warm` (the room's next
+   * pick), a few nodes per frame into a small target, every section and evolve candidate included;
+   * then its targets are allocated at the size it will show at.
+   */
+  warmOn = false;
+  warm: string | null = null;
+  /** Nodes per frame the warm-up may run while no switch is pending (0: no headroom, skip). */
+  warmBudget = 1;
+  /**
+   * Frame-sized textures (pool, feedback, section pair) are held by the `keepScenes` scenes used
+   * last; the others, and any idle for `releaseAfter` ms, give theirs back (they otherwise grow
+   * ~80 MB a scene at 1080p). The lab keeps everything.
+   */
+  releaseAfter = Infinity;
+  keepScenes = Infinity;
+  /** Scene id -> nodes that never drew (0 = warm). */
+  readonly cold = new Map<string, number>();
   private gpu: Gpu;
   private canvas: HTMLCanvasElement;
-  private targets: { w: number; h: number; scene: GPUTexture; pair: [GPUTexture, GPUTexture] } | null = null;
+  private targets = new Map<string, { scene: GPUTexture; pair: [GPUTexture, GPUTexture] }>();
+  private cur: { scene: GPUTexture; pair: [GPUTexture, GPUTexture] } | null = null;
+  private warmTex: GPUTexture | null = null;
+  private lastUsed = new Map<GraphScene, number>();
+  private nextSweep = 0;
 
   constructor(gpu: Gpu, canvas: HTMLCanvasElement) {
     this.gpu = gpu; this.canvas = canvas;
@@ -60,7 +106,7 @@ export class Engine {
 
   get scene(): GraphScene { return this.scenes[this.idx]; }
   /** The HDR scene target of the last frame (before post), for the lab's checks. */
-  get sceneTexture(): GPUTexture | null { return this.targets?.scene ?? null; }
+  get sceneTexture(): GPUTexture | null { return this.cur?.scene ?? null; }
   /** The canvas texture of the last frame (after post). */
   get canvasTexture(): GPUTexture { return this.ctx.getCurrentTexture(); }
   /** Add (or replace) a scene from a graph that isn't in lab/scenes, e.g. the lab's piece harness. */
@@ -89,15 +135,19 @@ export class Engine {
   private hdr(w: number, h: number, label: string): GPUTexture {
     return this.gpu.device.createTexture({ size: [w, h], format: HDR, label, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
   }
-  /** The scene target and the transition's two inputs, all made together so a switch never allocates. */
-  private sceneTarget(w: number, h: number): GPUTexture {
-    if (!this.targets || this.targets.w !== w || this.targets.h !== h) {
-      this.targets?.scene.destroy(); this.targets?.pair.forEach((t) => t.destroy());
-      this.targets = { w, h, scene: this.hdr(w, h, 'scene'), pair: [this.hdr(w, h, 'transFrom'), this.hdr(w, h, 'transTo')] };
+  /** The scene target and the transition's two inputs, all made together so a switch never allocates (a few sizes kept). */
+  private targetsFor(w: number, h: number): { scene: GPUTexture; pair: [GPUTexture, GPUTexture] } {
+    const k = `${w}x${h}`;
+    let t = this.targets.get(k);
+    if (t) this.targets.delete(k);
+    else t = { scene: this.hdr(w, h, 'scene'), pair: [this.hdr(w, h, 'transFrom'), this.hdr(w, h, 'transTo')] };
+    this.targets.set(k, t);
+    for (const [old, x] of this.targets) {
+      if (this.targets.size <= TARGET_SIZES) break;
+      x.scene.destroy(); x.pair.forEach((p) => p.destroy()); this.targets.delete(old);
     }
-    return this.targets.scene;
+    return t;
   }
-
   /**
    * Render tick `tick`; returns the sync hash shown in the HUD. With a schedule, the scene (and a
    * running transition) come from it; without one, the scene set by setScene shows. Pad FX ride
@@ -110,16 +160,29 @@ export class Engine {
     if (frozen) sub = 0;
     /** Drawn state at the display time, hashed state at the tick (one evaluation when sub = 0). */
     const states = (sc: GraphScene) => { const h = sc.def.state(st, F); return { draw: sub ? sc.def.state(st, F, sub) : h, hash: h }; };
-    const dpr = devicePixelRatio || 1, c = this.canvas;
-    const w = Math.max(1, Math.round(c.clientWidth * dpr)), h = Math.max(1, Math.round(c.clientHeight * dpr));
-    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const c = this.canvas, sz = this.sizing;
+    const [dw, dh] = canvasSize(c.clientWidth, c.clientHeight, devicePixelRatio || 1, sz ? sz.maxDpr : Infinity);
+    const [cw, ch] = sz ? internalSize(dw, dh, 1, sz.capPx) : [dw, dh];
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
     if (sched) this.setScene(sceneAt(sched, st));
     const tr = (this.transition = sched ? transitionAt(sched, st, F, sub) : null);
+    const cur = this.scene, view: ScaleView = { scene: tr ? tr.from : cur.def.id, trans: tr ? { from: tr.from, to: tr.to } : null };
+    const scale = sz ? sz.scale(view, cw * ch) : 1;
+    const [w, h] = scale === 1 ? [cw, ch] : internalSize(cw, ch, scale);
+    this.size = [w, h]; this.canvasSize = [cw, ch]; this.drawnScale = scale;
     const d = this.gpu.device, enc = d.createCommandEncoder(), pr = this.profiler;
     pr?.begin(enc);
-    const target = this.sceneTarget(w, h);
-    // a switch is coming: the incoming scene allocates its targets now rather than on its first frame
-    if (sched && sched.at > st) { const next = this.byId(sched.id); if (next !== this.scene) next.prepare(w, h); }
+    const T = (this.cur = this.targetsFor(w, h)), target = T.scene;
+    const now = performance.now(), used = (x: GraphScene) => this.lastUsed.set(x, now);
+    // a switch is coming: the incoming scene allocates its targets now (at the size it will show at) rather than on its first frame
+    const pending = sched && sched.at > st ? this.byId(sched.id) : null;
+    if (pending && pending !== cur) {
+      const pv: ScaleView = sched!.trans.ticks > 0 ? { scene: cur.def.id, trans: { from: cur.def.id, to: pending.def.id } } : { scene: pending.def.id, trans: null };
+      const ps = sz?.peek ? sz.peek(pv) : scale, [pw, ph] = ps === scale ? [w, h] : internalSize(cw, ch, ps);
+      pending.prepare(pw, ph); used(pending);
+      // a transition at another scale: the outgoing scene and the show's targets get that size too
+      if (pv.trans && (pw !== w || ph !== h)) { cur.prepare(pw, ph); this.targetsFor(pw, ph); this.targetsFor(w, h); }
+    }
     const node = (inst: GpuInstance, t: number, s: number, params: Record<string, ParamValue>, ins: Record<string, unknown>, out: GPUTexture) =>
       inst.frame({ ...baseCtx(t, F, s), ...noHelpers(params, ins), params, in: ins, out: { out }, device: d, enc, width: out.width, height: out.height, cpu: {}, pads: fx });
     let b: PostParams, hash: number;
@@ -127,11 +190,13 @@ export class Engine {
       pr?.section('scene');
       const sc = this.scene, s = states(sc);
       sc.encode(enc, target, s.draw, st, F, sub, fx);
+      used(sc);
       b = sc.post; hash = hashState(s.hash);
     } else {
       // both scenes live, each into its own HDR target, mixed into the scene target
       pr?.section('a');
-      const from = this.byId(tr.from), to = this.byId(tr.to), [ta, tb] = this.targets!.pair;
+      const from = this.byId(tr.from), to = this.byId(tr.to), [ta, tb] = T.pair;
+      used(from); used(to);
       const sa = states(from);
       from.encode(enc, ta, sa.draw, st, F, sub, fx);
       pr?.section('b');
@@ -149,6 +214,50 @@ export class Engine {
     node(this.post, tick, 0, { ...b, view: this.view }, { in: target }, this.ctx.getCurrentTexture());
     pr?.end(enc);
     d.queue.submit([enc.finish()]);
+    if (this.warmOn) this.warmUp(st, F, fx, sched, tr ? [tr.from, tr.to] : [cur.def.id]);
+    if (now >= this.nextSweep) this.sweep(now);
     return hex8(hash);
+  }
+
+  /** The scene being built ahead and its cold nodes, for the HUD. */
+  warmLine(): string {
+    const id = this.warm;
+    return id ? `warm-up ${id}: ${this.cold.has(id) ? (this.cold.get(id) ? `${this.cold.get(id)} nodes cold` : 'ready') : 'not started'}` : 'warm-up: nothing queued';
+  }
+
+  /** One warm-up step after the frame (its own submit): the pending switch's scene first, else `warm`. */
+  private warmUp(st: number, F: FeatureSource, fx: Fx, sched: SceneSched | undefined, drawing: string[]): void {
+    const pending = sched && sched.at > st ? sched.id : null, id = pending ?? this.warm;
+    if (!id || drawing.includes(id) || this.cold.get(id) === 0) return;
+    const sc = this.scenes.find((x) => x.def.id === id);
+    if (!sc) return;
+    // a switch is coming: whatever is cold goes in the ticks left (spread, at least one node a frame)
+    const left = this.cold.get(id) ?? 4;
+    const n = pending ? Math.max(1, this.warmBudget, Math.ceil(left / Math.max(1, sched!.at - st - 2))) : this.warmBudget;
+    if (n <= 0) return;
+    const d = this.gpu.device, enc = d.createCommandEncoder({ label: `warm ${id}` });
+    this.warmTex ??= this.hdr(WARM_W, WARM_H, 'warm');
+    d.pushErrorScope('validation');
+    try {
+      this.cold.set(id, sc.warm(enc, this.warmTex, st, F, fx, n));
+      d.queue.submit([enc.finish()]);
+    } catch (e) {
+      console.warn(`warm-up of ${id} failed: ${(e as Error).message}`);
+      this.cold.set(id, 0);
+    }
+    d.popErrorScope().then((err) => { if (err) console.warn(`warm-up of ${id}: ${err.message}`); }).catch(() => {});
+    this.lastUsed.set(sc, performance.now());
+  }
+
+  /** Free the frame-sized textures of scenes past the last `keepScenes` used, or idle for releaseAfter ms. */
+  private sweep(now: number): void {
+    const n = this.lastUsed.size;
+    this.nextSweep = n > this.keepScenes ? 0 : now + 1000;
+    if (!Number.isFinite(this.releaseAfter) && !Number.isFinite(this.keepScenes)) return;
+    const byAge = [...this.lastUsed].sort((a, b) => b[1] - a[1]);
+    byAge.forEach(([sc, at], i) => {
+      if (i < this.keepScenes && now - at <= this.releaseAfter) return;
+      sc.release(); this.lastUsed.delete(sc);
+    });
   }
 }

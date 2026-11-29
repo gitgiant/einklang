@@ -25,6 +25,13 @@ export interface GraphScene {
   encode(enc: GPUCommandEncoder, target: GPUTexture, state: SceneState, tick: number, F: FeatureSource, sub: number, pads: PadFx): void;
   /** Allocate the targets a w x h frame needs ahead of the first one (a switch to this scene is coming). */
   prepare(w: number, h: number): void;
+  /**
+   * Build it ahead (it isn't drawing): run the next `n` nodes that never drew, of every section and
+   * every evolve candidate, into `target` (small). Returns the nodes still cold (0 = warm).
+   */
+  warm(enc: GPUCommandEncoder, target: GPUTexture, tick: number, F: FeatureSource, pads: PadFx, n: number): number;
+  /** Free its frame-sized textures (pool, feedback, section pair): it hasn't shown for a while. */
+  release(): void;
   /** Sims only: particles this GPU can run. */
   bench?(): Promise<number>;
   /** Inputs for ticks >= `tick` changed after the fact (sims rewind and replay). */
@@ -96,6 +103,8 @@ export function graphScene(device: GPUDevice, g: SceneGraph, budget: Budget, reg
       if (trails) post = { ...post, decay: Math.max(post.decay, trails * Math.min(1, 6.4 * tr.p * (1 - tr.p))) };
     },
     prepare: (w, h) => { runner.prepare(w, h); if (mix) pairFor(w, h); },
+    warm: (enc, target, tick, F, pads, n) => runner.warmStep(enc, target, cpu.warmJobs, tick, F, pads, n),
+    release: () => { runner.freeTextures(); pair?.forEach((t) => t.destroy()); pair = null; },
     bench: runner.hasBench ? async () => (await runner.bench())! : undefined,
     invalidate: (t) => runner.invalidate(t),
     status: () => runner.status(),

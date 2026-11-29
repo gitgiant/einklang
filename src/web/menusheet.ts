@@ -49,6 +49,8 @@ export interface SheetHost {
   input: HTMLElement;
   /** The server restart control, kept here too (it may be waiting for the server). */
   restart: HTMLElement;
+  /** Render scale / max fps (hostrender.ts), shown in the display tab. */
+  render?: HTMLElement;
   /** The variant tab; left out where the room keeps the scenes in step (the app). */
   variants?: Variants;
   /** The page's own tabs (the app's room), shown before the display tab. Live elements, never rebuilt. */
@@ -275,6 +277,7 @@ export function pickerSheet(host: SheetHost): Sheet {
     if (!canFull) pane.append(el('p', 'dim', 'this browser has no fullscreen (iPhone)'));
     if (wake.disabled) pane.append(el('p', 'dim', `keeping the screen awake needs ${isSecureContext ? 'a newer browser' : 'https or localhost'}`));
     pane.append(el('p', 'dim', host.hint));
+    if (host.render) pane.append(host.render);
     pane.append(host.restart);
   };
 
@@ -288,7 +291,7 @@ export function pickerSheet(host: SheetHost): Sheet {
   for (const x of host.extra ?? []) TABS[x.name] = (pane) => { pane.append(x.el); };
   TABS.display = drawDisplay;
   // live elements stay in the document while out of sight (a file picker, a waiting restart; scripts find them)
-  const live = [host.input, host.restart, ...(host.extra ?? []).map((x) => x.el)];
+  const live = [host.input, host.restart, ...(host.render ? [host.render] : []), ...(host.extra ?? []).map((x) => x.el)];
   const park = el('div', 'hide'); back.append(park); park.append(...live);
   const liveTabs = new Set(['input', ...(host.extra ?? []).map((x) => x.name)]);
   let tab = 'scenes', seen = '';
