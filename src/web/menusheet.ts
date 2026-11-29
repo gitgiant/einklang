@@ -1,6 +1,6 @@
 // The menu of both pages (the gallery and the app): a sheet (bottom on a phone, centered on a desktop) with
 // tabs for scenes, playback, input, the shown scene's variants (gallery), the page's own tabs (the app's
-// room) and the display. A tap outside it or Esc closes it. menuButton() is the ☰ button and status line
+// room), graphics (this device's quality settings, hostrender.ts) and the display. A tap outside it or Esc closes it. menuButton() is the ☰ button and status line
 // top left that opens it.
 import { transName, transitions } from '../core/transitions.ts';
 import type { EvolveInfo } from '../core/graph/evolve.ts';
@@ -49,8 +49,8 @@ export interface SheetHost {
   input: HTMLElement;
   /** The server restart control, kept here too (it may be waiting for the server). */
   restart: HTMLElement;
-  /** Render scale / max fps (hostrender.ts), shown in the display tab. */
-  render?: HTMLElement;
+  /** The graphics tab: preset + quality options, per device (hostrender.ts). A live element, never rebuilt here. */
+  graphics?: HTMLElement;
   /** The variant tab; left out where the room keeps the scenes in step (the app). */
   variants?: Variants;
   /** The page's own tabs (the app's room), shown before the display tab. Live elements, never rebuilt. */
@@ -277,7 +277,7 @@ export function pickerSheet(host: SheetHost): Sheet {
     if (!canFull) pane.append(el('p', 'dim', 'this browser has no fullscreen (iPhone)'));
     if (wake.disabled) pane.append(el('p', 'dim', `keeping the screen awake needs ${isSecureContext ? 'a newer browser' : 'https or localhost'}`));
     pane.append(el('p', 'dim', host.hint));
-    if (host.render) pane.append(host.render);
+    if (host.graphics) pane.append(el('p', 'dim', 'render scale, max fps and the other quality settings: the graphics tab'));
     pane.append(host.restart);
   };
 
@@ -289,11 +289,13 @@ export function pickerSheet(host: SheetHost): Sheet {
   };
   if (host.variants) TABS.variant = drawVariant(host.variants);
   for (const x of host.extra ?? []) TABS[x.name] = (pane) => { pane.append(x.el); };
+  const gfx = host.graphics;
+  if (gfx) TABS.graphics = (pane) => { pane.append(gfx); };
   TABS.display = drawDisplay;
   // live elements stay in the document while out of sight (a file picker, a waiting restart; scripts find them)
-  const live = [host.input, host.restart, ...(host.render ? [host.render] : []), ...(host.extra ?? []).map((x) => x.el)];
+  const live = [host.input, host.restart, ...(gfx ? [gfx] : []), ...(host.extra ?? []).map((x) => x.el)];
   const park = el('div', 'hide'); back.append(park); park.append(...live);
-  const liveTabs = new Set(['input', ...(host.extra ?? []).map((x) => x.name)]);
+  const liveTabs = new Set(['input', ...(gfx ? ['graphics'] : []), ...(host.extra ?? []).map((x) => x.name)]);
   let tab = 'scenes', seen = '';
   const tabButtons = Object.keys(TABS).map((t) => button(t, () => { tab = t; said.replaceChildren(); body.scrollTop = 0; draw(); }, false));
   const closeB = button('✕', () => close(), undefined, 'close'); closeB.setAttribute('aria-label', 'close');
@@ -337,7 +339,7 @@ export function pickerSheet(host: SheetHost): Sheet {
 export function menuButton(open: () => void, statusId = 'status'): { el: HTMLElement; status: HTMLElement } {
   style();
   const tools = el('div'); tools.id = 'tools';
-  const menu = button('☰', open); menu.id = 'menu'; menu.title = 'menu: scenes, transitions, input, display (o)'; menu.setAttribute('aria-label', 'menu');
+  const menu = button('☰', open); menu.id = 'menu'; menu.title = 'menu: scenes, transitions, input, graphics, display (o)'; menu.setAttribute('aria-label', 'menu');
   const status = el('span'); status.id = statusId;
   tools.append(menu, status);
   document.body.append(tools);

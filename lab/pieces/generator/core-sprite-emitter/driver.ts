@@ -1,4 +1,4 @@
-import { definePiece, oklabToLinear, oklch, parseSheet, sheetTexture, type Palette } from '../../../api/index.ts';
+import { definePiece, HOST_QUALITY, oklabToLinear, oklch, parseSheet, sheetTexture, type Palette } from '../../../api/index.ts';
 
 const SHEETS = ['dancer', 'sparkle', 'heart', 'note'].map((n) => `assets/sprites/${n}.spr`);
 /** Most sprites alive at once. */
@@ -34,6 +34,8 @@ export default definePiece({
         const pal = (ins.palette as Palette | undefined)?.stops ?? Array.from({ length: 6 }, (_, k) => oklch(0.75, 0.16, audio.pal + k / 6));
         const cols = pal.map((c) => oklabToLinear(c).map((x) => Math.max(0, x)));
         const every = trickle > 0 ? Math.max(1, Math.round(60 / trickle)) : 0;
+        // the host's particle density (per device, never hashed): a stable subset, the same sprites every frame
+        const keep = HOST_QUALITY.density;
         n = 0;
         // every sprite alive now was born on one of the last `life` ticks: replay those births
         for (let ago = Math.min(life, 600) - 1; ago >= 0 && n < MAX; ago--) {
@@ -41,6 +43,7 @@ export default definePiece({
           const count = (a.onset ? burst : 0) + (every && born % every === 0 ? 1 : 0);
           for (let k = 0; k < count && n < MAX; k++) {
             const r = (j: number) => rand(born, k * 8 + j);
+            if (keep < 1 && r(6) >= keep) continue;
             const ang = -Math.PI / 2 + (r(0) - 0.5) * 2 * Math.PI * spread;
             const v = speed * (0.4 + 0.8 * r(1)) * (a.onset ? 1 + a.rms : 0.6);
             const t = (ago + sub / 256) / 60, f = t / (life / 60);

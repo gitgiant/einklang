@@ -376,7 +376,7 @@ async function main() {
     },
     input: inputEl,
     restart: restartControl(withToken, () => votes.load()),
-    render: hr.el,
+    graphics: hr.el,
     variants: {
       now: () => {
         const sc = cells[0].engine.scene;

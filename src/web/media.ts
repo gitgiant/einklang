@@ -228,7 +228,7 @@ function videoItem(v: HTMLVideoElement, kind: MediaKind, name: string, mirror: b
   let live = true, last = -1;
   const it: MediaItem = {
     kind, name, source: v, mirror, gen: 0, video: v,
-    size: () => [v.videoWidth, v.videoHeight],
+    size: () => videoCap(v.videoWidth, v.videoHeight),
     ready: () => v.readyState >= 2 && v.videoWidth > 0,
     stop: () => { live = false; stop(); },
   };
@@ -302,6 +302,9 @@ export function capSize(w: number, h: number, maxW: number, maxH: number): [numb
 /** The page's canvas size when it caps it (hostrender.ts), else this window in device pixels: the largest the render target gets. */
 let renderLimit: (() => [number, number] | null) | null = null;
 export function setRenderLimit(f: () => [number, number] | null): void { renderLimit = f; }
+/** This device's media input cap (☰ → graphics; graphics.ts mediaSize): a video's size after it, read every frame. */
+let videoCap: (w: number, h: number) => [number, number] = (w, h) => [w, h];
+export function setVideoCap(f: (w: number, h: number) => [number, number]): void { videoCap = f; }
 const renderSize = (): [number, number] => renderLimit?.() ?? [Math.round(innerWidth * (devicePixelRatio || 1)), Math.round(innerHeight * (devicePixelRatio || 1))];
 
 /**
@@ -316,7 +319,7 @@ export function shareItem(track: MediaStreamTrack, limit: () => [number, number]
   v.muted = true; v.srcObject = new MediaStream([track]);
   v.play().catch(() => {});
   const it = videoItem(v, 'video', track.label || 'shared video', false, () => { track.stop(); v.srcObject = null; v.remove(); });
-  it.size = () => capSize(v.videoWidth, v.videoHeight, ...limit());
+  it.size = () => videoCap(...capSize(v.videoWidth, v.videoHeight, ...limit()));
   return it;
 }
 
