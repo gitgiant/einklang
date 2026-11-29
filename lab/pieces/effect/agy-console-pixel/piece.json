@@ -1,0 +1,32 @@
+{
+  "id": "agy-console-pixel",
+  "kind": "effect",
+  "name": "Retro console pixel art",
+  "doc": "Downscales media with shimmer-free integer pixel-perfect scaling, quantizes into fixed retro console palettes (Game Boy 4-green, NES, PICO-8, C64) that switch on chord changes and sections, applies Bayer or error-diffusion-look dithering and optional CRT/LCD grid, and falls back to a built-in pixel landscape when no media is picked.",
+  "ports": {
+    "in": {
+      "in": { "type": "tex", "doc": "source media or image texture" },
+      "palette": { "type": "palette", "optional": true, "doc": "optional palette used when palette mode is swatch" }
+    },
+    "out": {
+      "out": { "type": "tex", "doc": "pixel-perfect, palette-quantized retro console output" },
+      "palette_sig": { "type": "signal", "doc": "active console palette index normalized 0..1 (0=gameboy, 1/3=nes, 2/3=pico8, 1=c64)" }
+    }
+  },
+  "params": {
+    "pixel_scale": { "type": "int", "default": 6, "min": 2, "max": 12, "doc": "exact integer screen pixels per logical console pixel (6 = 320x180 at 1080p)" },
+    "palette": { "type": "enum", "default": 0, "options": ["auto", "gameboy", "nes", "pico8", "c64", "swatch"], "doc": "console hardware palette; auto switches across consoles on chord changes and phrases" },
+    "dither_mode": { "type": "enum", "default": 0, "options": ["bayer4", "bayer8", "errdiff"], "doc": "4x4 Bayer, 8x8 Bayer, or causal error-diffusion-look dither" },
+    "dither": { "type": "float", "default": 0.78, "min": 0, "max": 1, "doc": "dither strength (0 = flat nearest-palette posterize)" },
+    "screen_fx": { "type": "enum", "default": 1, "options": ["off", "crt", "lcd", "both"], "doc": "optional CRT scanlines, dot-matrix LCD pixel grid, or both" },
+    "grid": { "type": "float", "default": 0.36, "min": 0, "max": 1, "doc": "strength of scanlines or LCD pixel gaps" },
+    "contrast": { "type": "float", "default": 1.12, "min": 0.5, "max": 2.0, "doc": "pre-quantization contrast punch" },
+    "gain": { "type": "float", "default": 1.08, "min": 0.4, "max": 2.0, "doc": "pre-quantization brightness gain" },
+    "chord_sens": { "type": "float", "default": 0.6, "min": 0, "max": 1, "doc": "sensitivity of chord/harmonic palette switching in auto mode" },
+    "fallback": { "type": "enum", "default": 0, "options": ["auto", "off", "landscape"], "doc": "built-in pixel landscape when no host media is picked (auto), never (off), or always (landscape)" }
+  },
+  "budget": { "ms": 0.6, "scales": "res" },
+  "tags": ["retro", "pixel", "dither", "palette", "console", "media"],
+  "author": { "vendor": "agy", "model": "gemini-4-neon-high" },
+  "changelog": [{ "date": "2026-11-29", "by": "agy/gemini-4-neon-high", "note": "first version: integer pixel-perfect console quantizer with Bayer/error-diffusion dither, chord palette switching, CRT/LCD grid, and pixel landscape fallback" }]
+}

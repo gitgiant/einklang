@@ -1,0 +1,116 @@
+{
+  "format": 1,
+  "id": "agy-media-console",
+  "name": "Media: Retro Console Crowd",
+  "version": 1,
+  "author": { "vendor": "agy", "model": "gemini-4-neon-high" },
+  "status": "live",
+  "created": "2026-11-29",
+  "tags": ["media", "retro", "console", "pixel", "dither", "sprite", "crowd", "flock", "gameboy", "nes", "pico8", "c64"],
+  "doc": "Your picture, video or camera becomes authentic retro-console pixel art (shimmer-free integer scaling, Game Boy 4-green / NES / PICO-8 / C64 palettes switching on chord changes and song sections, Bayer and error-diffusion-look dithering, CRT scanlines and dot-matrix LCD grid, with a built-in pixel landscape when no media is picked) inhabited by a pixel-perfect crowd of retro characters and creatures that walk, jump on beats, dance with bass, and flock toward bright regions of the image.",
+  "nodes": [
+    { "id": "bass", "piece": "core-follow", "params": { "lo": 0, "hi": 2, "window": 6, "gain": 1.55 } },
+    { "id": "mid", "piece": "core-follow", "params": { "lo": 4, "hi": 9, "window": 6, "gain": 1.45 } },
+    { "id": "hi", "piece": "core-follow", "params": { "lo": 10, "hi": 15, "window": 5, "gain": 1.6 } },
+    {
+      "id": "pal",
+      "piece": "core-swatch",
+      "params": { "colors": "#0b0718 #1d2b53 #ff004d #ffa300 #00e436 #29adff #fff1e8", "cycle": 0.16 }
+    },
+    {
+      "id": "media",
+      "piece": "core-media",
+      "params": { "beat_zoom": 0.16, "pulse": 0.24, "drift": 0.22, "contrast": 1.16, "saturation": 1.16, "edge_width": 2.2 }
+    },
+    {
+      "id": "pixel",
+      "piece": "agy-console-pixel",
+      "params": {
+        "pixel_scale": 6,
+        "palette": 0,
+        "dither_mode": 0,
+        "dither": 0.78,
+        "screen_fx": 0,
+        "grid": 0.0,
+        "contrast": 1.14,
+        "gain": 1.08,
+        "chord_sens": 0.6,
+        "fallback": 0
+      },
+      "bind": {
+        "gain": { "from": "bass.out", "range": [0.98, 1.32] }
+      }
+    },
+    {
+      "id": "crowd",
+      "piece": "agy-sprite-crowd",
+      "params": {
+        "count": 36,
+        "pixel_scale": 6,
+        "palette_mode": 2,
+        "flock": 0.85,
+        "jump": 1.05,
+        "dance": 0.92,
+        "speed": 1.0,
+        "ground": 0.85,
+        "outline": 1.0,
+        "screen_fx": 1,
+        "grid": 0.28,
+        "grid_scale": 6
+      },
+      "bind": {
+        "jump": { "from": "bass.out", "range": [0.75, 1.65] },
+        "dance": { "from": "mid.out", "range": [0.55, 1.4] },
+        "speed": { "from": "hi.out", "range": [0.8, 1.5] }
+      }
+    }
+  ],
+  "edges": [
+    { "from": "media.out", "to": "pixel.in" },
+    { "from": "pal.palette", "to": "pixel.palette" },
+    { "from": "pixel.out", "to": "crowd.bg" },
+    { "from": "media.luma", "to": "crowd.luma" },
+    { "from": "media.edges", "to": "crowd.edges" },
+    { "from": "pal.palette", "to": "crowd.palette" },
+    { "from": "pixel.palette_sig", "to": "crowd.console_pal" }
+  ],
+  "out": "crowd.out",
+  "post": { "bloom": 0.24, "threshold": 0.84 },
+  "sections": {
+    "on": "phrase",
+    "transition": "core-pixelate",
+    "beats": 2,
+    "variants": [
+      {
+        "id": "build",
+        "when": { "section": "build" },
+        "params": {
+          "pixel": { "palette": 4, "dither_mode": 2, "dither": 0.88, "pixel_scale": 5, "contrast": 1.06, "gain": 1.14 },
+          "crowd": { "count": 42, "pixel_scale": 5, "flock": 1.15, "screen_fx": 1, "grid": 0.34, "grid_scale": 5 }
+        }
+      },
+      {
+        "id": "drop",
+        "when": { "section": "drop" },
+        "transition": "core-flash",
+        "beats": 1,
+        "params": {
+          "pixel": { "palette": 2, "dither_mode": 0, "dither": 0.76, "pixel_scale": 6, "contrast": 1.2 },
+          "crowd": { "count": 46, "pixel_scale": 6, "flock": 0.95, "screen_fx": 1, "grid": 0.24, "grid_scale": 6 }
+        },
+        "post": { "bloom": 0.32, "threshold": 0.78 }
+      },
+      {
+        "id": "breakdown",
+        "when": { "section": "breakdown" },
+        "transition": "core-wipe",
+        "beats": 2,
+        "params": {
+          "pixel": { "palette": 1, "dither_mode": 1, "dither": 0.86, "pixel_scale": 6, "contrast": 1.16 },
+          "crowd": { "count": 28, "pixel_scale": 6, "flock": 0.72, "screen_fx": 2, "grid": 0.52, "grid_scale": 6 }
+        },
+        "post": { "bloom": 0.14, "threshold": 0.9 }
+      }
+    ]
+  }
+}

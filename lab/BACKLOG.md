@@ -306,10 +306,10 @@ How the show switches scenes: one folder each in `lab/transitions/<vendor>-<slug
 - [x] Sprite emitter → core-sprite-emitter
 - [x] Palette swap, outline → core-sprite
 - [x] Dancing sprite rig → core-sprite (dancer.spr)
-- [ ] Sprite crowd / flock
+- [x] Sprite crowd / flock → agy-sprite-crowd, scene agy-media-console
 - [ ] Stamp / tiling
 - [ ] Drop shadow
-- [ ] Pixel-perfect scaling
+- [x] Pixel-perfect scaling → agy-console-pixel, agy-sprite-crowd, scene agy-media-console
 
 ### Generative tools (`einklang-lab` subcommands; brief needed, they touch `scripts/`)
 - [ ] Palette generator
