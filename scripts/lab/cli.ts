@@ -417,7 +417,7 @@ async function main() {
       const lab = await openLab({ width: 1920, height: 1080, cold: true, log: say });
       try {
         const items = names.map((n) => v.scenes.find((x) => x.id === n)!).filter(Boolean).map((g) => ({ scene: g.id, sections: debugIds(g) }));
-        const res = await debugProfile(lab, items, ['codex-evolve-sim-magnetic-plate', 'claude-evolve-sim-riverbed', 'claude-evolve-sim-ink', 'agy-media-billboard', 'agy-media-noir', 'claude-media-tube']);
+        const res = await debugProfile(lab, items, ['codex-evolve-sim-magnetic-plate', 'claude-evolve-sim-riverbed', 'claude-evolve-sim-ink', 'agy-media-billboard', 'agy-media-noir', 'claude-media-tube'], v.scenes.map((x) => x.id));
         writeJunit([{ name: `DEBUG adapter`, classname: 'lab.debug', failure: lab.adapter }, ...res]);
       } finally { await lab.close(); }
       process.exit(1);

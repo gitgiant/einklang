@@ -12,10 +12,18 @@ const medRec = (rows: (Record<string, number> | null)[]) => {
   return o;
 };
 
-export async function debugProfile(lab: Lab, items: { scene: string; sections: string[] }[], switches: string[]): Promise<{ name: string; classname: string; failure: string }[]> {
+export async function debugProfile(lab: Lab, items: { scene: string; sections: string[] }[], switches: string[], all: string[]): Promise<{ name: string; classname: string; failure: string }[]> {
   await lab.reload();
-  await new Promise((r) => setTimeout(r, 15000));
   let tick = 600;
+  const walk: string[] = [];
+  let k = 0;
+  for (const s of all) {
+    if (s === 'radial') continue;
+    const r = await lab.profile({ fixture: 'techno', start: tick, from: 'radial', to: s, trans: 'core-blend', before: 30, ticks: 4 * 28, after: 10, sub: 128 });
+    tick += 30 + 4 * 28 + 11;
+    if (r.ok && (++k % 12 === 0 || r.frames.find((x) => x.at === 0)!.wall > 40)) walk.push(`#${k} ${s}: first ${r.frames.find((x) => x.at === 0)!.wall.toFixed(0)} max ${Math.max(...r.frames.map((x) => x.wall)).toFixed(0)} | ${r.mem}`);
+  }
+  const outW = { name: 'DEBUG walk', classname: 'lab.debug', failure: walk.slice(-19).join('\n') };
   const beat = TICKS_PER_BEAT, out: { name: string; classname: string; failure: string }[] = [];
   const line = (label: string, fr: ProfileFrame[]) => {
     const f = fr.find((x) => x.at === 0), after = fr.filter((x) => x.at >= 4 * beat);
@@ -29,6 +37,7 @@ export async function debugProfile(lab: Lab, items: { scene: string; sections: s
     tick += 30 + 4 * beat + 11;
     lines.push(r.ok ? line(`radial→${s}`, r.frames) : `radial→${s}: ${r.error}`);
   }
+  out.push(outW);
   out.push({ name: 'DEBUG switches', classname: 'lab.debug', failure: lines.join('\n') });
   for (const it of items) {
     const ls: string[] = [];
@@ -36,7 +45,7 @@ export async function debugProfile(lab: Lab, items: { scene: string; sections: s
       const r = await lab.profile({ fixture: 'techno', start: tick, from: it.scene, to: it.scene, trans: 'core-blend', section: { from: it.sections[0], to }, before: 30, ticks: 4 * beat, after: 10, sub: 128 });
       tick += 30 + 4 * beat + 11;
       if (pass === 'again' && to !== it.sections[it.sections.length - 1]) { if (r.ok) { const f = r.frames.find((x) => x.at === 0); ls.push(`  again ${to}: ${f?.wall.toFixed(1)}`); } continue; }
-      ls.push(r.ok ? line(`${to} ${pass}`, r.frames) : `${to}: ${r.error}`);
+      ls.push(r.ok ? line(`${to} ${pass}`, r.frames) + ` | ${r.mem?.split(';')[0]}` : `${to}: ${r.error}`);
     }
     out.push({ name: `DEBUG ${it.scene}`, classname: 'lab.debug', failure: ls.join('\n') });
   }

@@ -80,7 +80,7 @@ export interface ProfileFrame {
   cpu: Record<string, number>;
   gpu: Record<string, number> | null;
 }
-export interface ProfileResult { ok: boolean; error?: string; frames: ProfileFrame[]; timestamps: boolean; errors: string[] }
+export interface ProfileResult { mem?: string; ok: boolean; error?: string; frames: ProfileFrame[]; timestamps: boolean; errors: string[] }
 
 export interface FrameStat { tick: number; luma: number; black: number; white: number; nan: number; thumb: number[]; /** A scene with sections: the one showing. */ section?: string }
 export interface RunResult {
@@ -93,6 +93,25 @@ export interface RunResult {
 }
 
 declare global { interface Window { __lab?: { run(o: RunOpts): Promise<RunResult>; profile?(o: ProfileOpts): Promise<ProfileResult>; ready: boolean; adapter: string } } }
+
+// DEBUG: live texture bytes by label
+const LIVE = new Map<GPUTexture, [string, number]>();
+{
+  const BPP: Record<string, number> = { rgba16float: 8, rgba32float: 16, r16float: 2, rg16float: 4, r32float: 4, rg32float: 8, rgba8unorm: 4, bgra8unorm: 4, 'rgba8unorm-srgb': 4, r8unorm: 1, depth24plus: 4, depth32float: 4 };
+  const D = GPUDevice.prototype, ct = D.createTexture, T = GPUTexture.prototype, de = T.destroy;
+  D.createTexture = function (this: GPUDevice, d: GPUTextureDescriptor) {
+    const t = ct.call(this, d), sz = d.size as number[] | GPUExtent3DDict;
+    const [w, h, l] = Array.isArray(sz) ? [sz[0], sz[1] ?? 1, sz[2] ?? 1] : [(sz as GPUExtent3DDict).width, (sz as GPUExtent3DDict).height ?? 1, (sz as GPUExtent3DDict).depthOrArrayLayers ?? 1];
+    LIVE.set(t, [String(d.label ?? '?'), w * h * l * (BPP[d.format] ?? 8)]);
+    return t;
+  };
+  T.destroy = function (this: GPUTexture) { LIVE.delete(this); return de.call(this); };
+}
+export function texMem(): string {
+  let tot = 0; const by = new Map<string, number>();
+  for (const [l, b] of LIVE.values()) { tot += b; const k = l.split(/[ .]/)[0]; by.set(k, (by.get(k) ?? 0) + b); }
+  return `${(tot / 1048576).toFixed(0)} MB in ${LIVE.size} textures; top: ` + [...by].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => `${k}=${(v / 1048576).toFixed(0)}`).join(' ');
+}
 
 const TW = 64, TH = 36;
 const errors: string[] = [];
@@ -314,6 +333,7 @@ async function main() {
           res.frames.push({ at: t - at, wall: performance.now() - t0, js: t1 - t0, cpu: p.cpu, gpu: p.gpu });
         }
       } finally { engine.profiler = null; if (o.section) engine.scene.force(null); }
+      res.mem = texMem();
       res.ok = true;
     } catch (e) {
       res.error = (e as Error).message;
