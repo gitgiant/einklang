@@ -78,7 +78,7 @@ What agents build next. The delegator's `lab` skill reads this and `lab/FEEDBACK
 - [x] CRT / VHS → claude-crt, scene claude-late-show
 - [x] ASCII / dither (Bayer, error diffusion) → agy-ascii, scene agy-terminal
 - [x] Halftone → agy-halftone, scene agy-print-run
-- [x] Edge / toon → claude-cel-comic, scene claude-media-comic
+- [x] Edge / toon → claude-cel-comic, scene claude-media-comic; claude-cel-anime, scene claude-media-anime; agy-cel-cyberpunk, scene agy-media-cyberpunk
 - [ ] Displacement by field
 - [ ] Polar warp
 - [ ] Slit-scan
