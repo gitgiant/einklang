@@ -305,7 +305,6 @@ async function main() {
       if (o.host) { engine.warmOn = true; engine.keepScenes = 4; engine.releaseAfter = 30000; }
       engine.warm = o.host ? o.to : null;
       engine.holdOutgoing = !o.live;
-      (globalThis as unknown as { __ekOldPost: boolean }).__ekOldPost = !!o.live; // DEBUG
       await d.queue.onSubmittedWorkDone();
       engine.profiler = prof;
       try {
