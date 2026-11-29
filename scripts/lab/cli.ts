@@ -442,9 +442,23 @@ async function main() {
     const profile = async (cpu: boolean): Promise<{ name: string; classname: string; out?: string; failure?: string }[]> => {
       if (!gate || cpu || flag('no-profile')) return [];
       try {
-        const md = await runProfile(w, h, v.transitions, v.scenes, { cpu: false, quick: false, gpuOnly: true });
-        for (const l of md) say(l);
-        return [{ name: 'switch profile', classname: 'lab.profile', out: md.join('\n')}];
+        // DEBUG (throwaway): before / after first-frame numbers into failures
+        const out: { name: string; classname: string; out?: string; failure?: string }[] = [];
+        for (const host of [false, true]) {
+          const md = await runProfile(w, h, v.transitions, v.scenes, { cpu: false, quick: false, gpuOnly: true, host });
+          for (const l of md) say(l);
+          const r = JSON.parse(readFileSync(join(OUT, 'profile.json'), 'utf8')) as { adapter: string; cold: any[]; scenes: any[]; acts?: any[] };
+          const q = (xs: number[], k: number) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.max(0, Math.ceil(k * a.length) - 1))].toFixed(1) : '-'; };
+          const sum = (name: string, rows: any[]) => {
+            const f = rows.map((x) => x.first), js = rows.map((x) => x.firstJs), g = rows.map((x) => x.firstGpu ?? 0), rest = rows.map((x) => x.first - x.firstJs - (x.firstGpu ?? 0));
+            const worst = [...rows].sort((a, b) => b.first - a.first).slice(0, 3).map((x) => `${String(x.label).slice(0, 38)} ${x.first.toFixed(0)} (js ${x.firstJs.toFixed(0)} gpu ${(x.firstGpu ?? 0).toFixed(0)})`);
+            return [`${name} n=${rows.length} first p50 ${q(f, 0.5)} p90 ${q(f, 0.9)} max ${q(f, 1)} | js p50 ${q(js, 0.5)} p90 ${q(js, 0.9)} | gpu p50 ${q(g, 0.5)} p90 ${q(g, 0.9)} | rest p50 ${q(rest, 0.5)} p90 ${q(rest, 0.9)}`, ...worst.map((x) => `  ${x}`)];
+          };
+          const lines = [`DEBUG ${host ? 'AFTER (host mode)' : 'BEFORE'} ${r.adapter}`, ...r.cold.map((x) => `cold ${String(x.label).slice(0, 20)} first ${x.first.toFixed(1)} js ${x.firstJs.toFixed(1)} gpu ${(x.firstGpu ?? 0).toFixed(1)} max ${x.max.toFixed(1)}`),
+            ...sum('scenes', r.scenes), ...sum('acts', r.acts ?? []), ...sum('acts-again', (r.acts ?? []).filter((x) => String(x.label).includes('(again)')))];
+          out.push({ name: `switch profile ${host ? 'after' : 'before'}`, classname: 'lab.profile', out: md.join('\n'), failure: lines.join('\n') });
+        }
+        return out;
       } catch (e) { say(`profile failed: ${(e as Error).message}`); return [{ name: 'switch profile', classname: 'lab.profile', out: `failed: ${(e as Error).message}` }]; }
     };
     if (!items.length) {
