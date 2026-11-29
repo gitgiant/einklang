@@ -1,4 +1,4 @@
-import { definePiece, oklch, type GpuCtx, type Palette } from '../../../api/index.ts';
+import { definePiece, gridSize, oklch, type GpuCtx, type Palette } from '../../../api/index.ts';
 
 // GPU particle Chladni & cymatic sand simulation coupled to the picked media.
 // Dominant musical pitch (MIDI note or spectral peak/centroid) selects standing-wave eigenmodes;
@@ -170,14 +170,16 @@ export default definePiece({
           allocGrains(n);
           fresh = true;
         }
-        if (!accTex || AW !== width || AH !== height) {
+        // grains splat into an accumulator of at most 1080p's area (4K costs what 1080p does), sampled up by the resolve
+        const [gw, gh] = gridSize(width, height);
+        if (!accTex || AW !== gw || AH !== gh) {
           accTex?.destroy();
-          AW = width;
-          AH = height;
+          AW = gw;
+          AH = gh;
           lastPic = null;
           accTex = device.createTexture({
             label: 'agy-cymatic-sand acc',
-            size: [width, height],
+            size: [gw, gh],
             format: formats.tex,
             usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
           });
@@ -302,13 +304,13 @@ export default definePiece({
           (ins.palette as Palette | undefined)?.stops ??
           Array.from({ length: 6 }, (_, i) => oklch(0.32 + i * 0.12, 0.15, audio.pal + 0.12 + i * 0.08));
 
-        const size = (params.size as number) * (height / 1080);
+        const size = (params.size as number) * (AH / 1080);
         const effSize = Math.max(0.65, size);
         const area = Math.max(1, effSize * effSize * 2.6);
-        const gain = Math.min(0.65, ((width * height) / (N * area)) * 0.28);
+        const gain = Math.min(0.65, ((AW * AH) / (N * area)) * 0.28);
 
         df.fill(0);
-        df.set([width, height, aspect, effSize], 0);
+        df.set([AW, AH, aspect, effSize], 0);
         df.set([params.streak as number, gain, kick, beatEnv], 4);
         df.set([bass, mid, hi, audio.rms], 8);
         df.set([params.under as number, params.pal_mix as number, Math.min(8, pal.length), (time * 0.05) % 1], 12);

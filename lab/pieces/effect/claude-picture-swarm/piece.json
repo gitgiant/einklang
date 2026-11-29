@@ -38,5 +38,9 @@
   "budget": { "ms": 2.5, "scales": "n" },
   "tags": ["media", "boids", "flock", "particles", "simulation", "image", "compute"],
   "author": { "vendor": "claude", "model": "claude-opus-5-5" },
+<<<<<<< HEAD
   "changelog": [{ "date": "2026-11-27", "by": "claude/claude-opus-5-5", "note": "first version" }, { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "release(): frees its frame-sized textures / sim buffers when the engine evicts the scene (re-allocated fresh on the next frame)" }]
+=======
+  "changelog": [{ "date": "2026-11-27", "by": "claude/claude-opus-5-5", "note": "first version" }, { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "birds splat into an accumulator of at most 1080p's area (lab/api gridSize), sampled up: 4K costs what 1080p does; unchanged at or under 1080p" }]
+>>>>>>> d1ed9f2 (perf for slow 4K hosts: held outgoing scene, 60 fps cap with even pacing, post skips, capped piece grids)
 }

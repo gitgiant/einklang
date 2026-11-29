@@ -1,4 +1,4 @@
-import { definePiece, oklch, type Palette } from '../../../api/index.ts';
+import { definePiece, gridSize, oklch, type Palette } from '../../../api/index.ts';
 
 // Picture swarm. GPU state (not synced): the birds, fixed-point grid sums and the resolved grid, plus
 // an HDR accumulation target for the streaks. Per elapsed tick: clear, splat, resolve, step (see
@@ -76,9 +76,11 @@ export default definePiece({
         const gh = Math.round(Math.min(128, Math.max(16, params.grid as number))), gw = Math.max(4, Math.round(gh * aspect));
         let fresh = false;
         if (n !== N || gw !== GW || gh !== GH) { alloc(n, gw, gh); fresh = true; }
-        if (!acc || AW !== width || AH !== height) {
-          acc?.destroy(); AW = width; AH = height; lastPic = null;
-          acc = device.createTexture({ label: 'claude-picture-swarm acc', size: [width, height], format: formats.tex, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
+        // birds splat into an accumulator of at most 1080p's area (4K costs what 1080p does), sampled up by the resolve
+        const [aw, ah] = gridSize(width, height);
+        if (!acc || AW !== aw || AH !== ah) {
+          acc?.destroy(); AW = aw; AH = ah; lastPic = null;
+          acc = device.createTexture({ label: 'claude-picture-swarm acc', size: [aw, ah], format: formats.tex, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
         }
         const pic = ins.in as GPUTexture, luma = ins.luma as GPUTexture | undefined;
         if (pic !== lastPic || luma !== lastLuma) {
@@ -142,12 +144,12 @@ export default definePiece({
 
         const pal = (ins.palette as Palette | undefined)?.stops ?? Array.from({ length: 6 }, (_, i) => oklch(0.2 + i * 0.13, 0.12, audio.pal + 0.6 + i / 10));
         const bps = (audio.bpm > 0 ? audio.bpm : 120) / 60;
-        const size = (params.size as number) * (height / 1080);
+        const size = (params.size as number) * (AH / 1080);
         // each bird adds this much: about one bird's worth per pixel at an even spread
         const area = Math.max(1, size * size * 4 * (1 + 0.5 * (params.streak as number)));
-        const gain = (params.glow as number) * Math.min(1.5, (width * height) / (N * area) * 0.8);
+        const gain = (params.glow as number) * Math.min(1.5, (AW * AH) / (N * area) * 0.8);
         df.fill(0);
-        df.set([width, height, aspect, Math.max(0.6, size)], 0);
+        df.set([AW, AH, aspect, Math.max(0.6, size)], 0);
         df.set([params.streak as number, gain, cruise, kick], 4);
         df.set([params.under as number, params.saturation as number, Math.min(8, pal.length), (time * bps / 16) * (params.cycle as number)], 8);
         df.set([params.sky as number, params.flash as number, 0, 0], 12);

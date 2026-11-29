@@ -1,4 +1,4 @@
-import { definePiece, oklch, type Palette } from '../../../api/index.ts';
+import { definePiece, gridSize, oklch, type Palette } from '../../../api/index.ts';
 
 // SDF fly-through. The camera's distance along the tube is closed-form in time and the beat count, so
 // every host shows the same spot: a base speed plus a surge that peaks on each beat and eases out
@@ -35,7 +35,9 @@ export default definePiece({
     return {
       frame({ enc, out, in: ins, params, audio, time, past, width, height }) {
         const sc = Math.min(1, Math.max(0.25, params.scale as number));
-        const lw = Math.max(16, Math.round(width * sc)), lh = Math.max(16, Math.round(height * sc));
+        // `scale` of at most 1080p's area: a 4K output marches as many rays as 1080p (upscaled by the up pass)
+        const [gw, gh] = gridSize(width, height);
+        const lw = Math.max(16, Math.round(gw * sc)), lh = Math.max(16, Math.round(gh * sc));
         if (!low || low.width !== lw || low.height !== lh) {
           low?.destroy();
           low = device.createTexture({ label: 'claude-raymarch low', size: [lw, lh], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });

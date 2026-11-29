@@ -1,4 +1,4 @@
-import { definePiece, oklabToLinear, oklch, type Palette } from '../../../api/index.ts';
+import { definePiece, gridSize, oklabToLinear, oklch, type Palette } from '../../../api/index.ts';
 
 const MAX_PARTICLES = 16384;
 // SimU: 6 vec4fs = 96 bytes
@@ -185,7 +185,8 @@ export default definePiece({
 
     return {
       frame({ enc, out, in: ins, params, audio, tick, time, width, height, rand }) {
-        ensureTrails(width, height);
+        // trails of at most 1080p's area (4K costs what 1080p does), sampled up by the composite
+        ensureTrails(...gridSize(width, height));
         const asp = width / Math.max(1, height);
 
         const burstScale = params.burst_scale as number;
