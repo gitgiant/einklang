@@ -29,6 +29,7 @@
 import { initGpu } from './gpu/gpu.ts';
 import { Engine } from './engine.ts';
 import { FrameStats } from './framestats.ts';
+import { HostRender, shownOf } from './hostrender.ts';
 import { PerfView } from './perfpanel.ts';
 import { restartControl } from './restart.ts';
 import { FPS, TICKS_PER_BEAT } from '../core/constants.ts';
@@ -41,7 +42,7 @@ import { TRANS_BEATS } from '../core/protocol.ts';
 import { galleryBeats, galleryHold, galleryRot, galleryTrans } from './defaults.ts';
 import { TRANS_KEYS } from './transvote.ts';
 import { votePanel as sharedVotes, type VotePanel } from './votepanel.ts';
-import { ZERO, change, cycleSched, holdAt, pickScene, step, switchAt, type Cycle, type Run, type Settings } from './cycle.ts';
+import { ZERO, change, cycleSched, cycleTicks, holdAt, pickScene, step, switchAt, type Cycle, type Run, type Settings } from './cycle.ts';
 import { demoInput, liveInput, trackInput, type Input } from './inputs.ts';
 import { insecure, micError, openMic, openShare, type LiveSource } from './capture.ts';
 import { MEDIA } from './media.ts';
@@ -247,6 +248,13 @@ async function main() {
     return cycleSched(cyc(), run.anchor, tick);
   };
   const shownId = () => cells[0].engine.scene.def.id;
+  /** The scene the cycle shows next (built ahead by the engine's warm-up); null while it stays. */
+  const nextUp = (tick: number): string | null => {
+    const c = cyc();
+    if (grid || oneShot || c.stay) return null;
+    const s = cycleSched(c, run.anchor, tick);
+    return s.at > tick ? s.id : cycleSched(c, run.anchor, s.at + cycleTicks(c.beats, c.hold) + 1).id;
+  };
   /** The URL keeps the scene and the settings, so a reload stays on them. */
   const settingsUrl = (u: URL) => {
     const s = chosen(), set = (k: string, v: string | null) => (v === null ? u.searchParams.delete(k) : u.searchParams.set(k, v));
@@ -313,6 +321,8 @@ async function main() {
     gpu, transName, close: () => setDebug(false),
     sceneName: (id) => (id === 'grid' ? 'grid of four' : cells[0].engine.scenes.find((s) => s.def.id === id)?.def.name ?? id),
   });
+  // render size (per device, never hashed); the grid of four shares one scale
+  const hr = new HostRender(gpu, cells.map((c) => c.engine), { perf, grid: () => grid, warm: qs.get('warm') !== '0' });
   const debugEl = document.createElement('div'); debugEl.id = 'perf'; debugEl.className = 'hide';
   debugEl.append(perf.el); document.body.append(debugEl);
   const setDebug = (on: boolean) => { debug = on; debugEl.classList.toggle('hide', !on); perf.show(on); };
@@ -366,6 +376,7 @@ async function main() {
     },
     input: inputEl,
     restart: restartControl(withToken, () => votes.load()),
+    render: hr.el,
     variants: {
       now: () => {
         const sc = cells[0].engine.scene;
@@ -428,11 +439,13 @@ async function main() {
     tickNow = tick;
     const active = grid ? cells : cells.slice(0, 1);
     const sched = schedAt(tick);
-    if (!grid) perf.before(cells[0].engine);
+    if (!hr.draw(rafNow)) { requestAnimationFrame(loop); return; } // max fps
+    if (!grid) { hr.before(now); cells[0].engine.warm = nextUp(tick); }
     const hashes = active.map((c, i) => c.engine.frame(tick, input.F, undefined, i === 0 ? sched : undefined, sub));
     fstats.frame(performance.now(), grid ? null : cells[0].engine.transition?.type ?? null);
     const shownTrans = cells[0].engine.transition;
-    perf.frame(cells[0].engine, rafNow, grid ? 'grid' : shownId(), grid ? null : shownTrans);
+    perf.frame(rafNow, grid ? 'grid' : shownId(), grid ? null : shownTrans);
+    hr.after(rafNow, grid ? { kind: 'scene', id: 'grid' } : shownOf(cells[0].engine));
     if (held !== null && held !== shownId() && held !== shownTrans?.from && held !== shownTrans?.to) release();
     if (marked !== shownId()) mark();
     if (sched) votes.trans.ran(ranTransition(sched, tick));
@@ -449,6 +462,7 @@ async function main() {
         MEDIA.shareLine(),
         `keys: + - vote scene  ·  ${TRANS_KEYS.up} ${TRANS_KEYS.down} vote transition  ·  ← → scene  ·  o menu  ·  t transition  ·  g grid  ·  h UI  ·  i info  ·  d debug`,
         `${fstats.line(transName)}  ·  WebGPU ${gpu.adapterInfo}`,
+        hr.line(),
       ].filter(Boolean).join('\n');
     }
     if (tick >= stopTick) { gpu.device.queue.onSubmittedWorkDone().then(() => { window.__done = true; }); return; }

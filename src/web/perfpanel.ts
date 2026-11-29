@@ -1,13 +1,11 @@
 // The debug menu's frame-time view, in the app's debug panel and the gallery (key `d`): a histogram of
 // frame intervals over a chosen window, the numbers next to it, and a table of the recent scenes and
 // transitions. Hidden, it only tallies each frame (framehist.ts); shown, it redraws at ~4 Hz and times
-// about ten frames a second on the GPU where the device has timestamp queries.
+// the GPU samples gpusampler.ts takes (about ten frames a second where the device has timestamp queries).
 import { BUCKETS, FrameRecorder, SPANS, grade, reportText, segmentRows, statLines, type ReportInput, type Segment, type ShownTrans, type Span } from './framehist.ts';
-import { FrameProfiler } from './gpu/profile.ts';
-import type { Engine } from './engine.ts';
 import type { Gpu } from './gpu/gpu.ts';
 
-const DRAW_MS = 250, GPU_MS = 100, GPU_KEEP = 600;
+const DRAW_MS = 250, GPU_KEEP = 600;
 const COLORS = { good: '#4c8', ok: '#fc4', bad: '#f55' };
 const CSS = `
 .perf { display: flex; flex-direction: column; gap: 6px; font: 11px/1.35 ui-monospace, Consolas, monospace; }
@@ -44,13 +42,7 @@ export class PerfView {
   private next = 0;
   private visible = false;
   private longTasks = false;
-  private prof: FrameProfiler | null = null;
-  private sampling = false;
-  private reading = false;
-  private nextSample = 0;
   private gpuSamples: { at: number; ms: number }[] = [];
-  /** Bumped by reset, so a read still in flight is dropped. */
-  private epoch = 0;
 
   constructor(host: PerfHost) {
     this.host = host;
@@ -83,31 +75,20 @@ export class PerfView {
 
   show(on: boolean): void { this.visible = on; this.next = 0; if (!on) this.said.replaceChildren(); }
 
-  /** Before drawing a frame with `engine`: now and then, have its GPU passes timed. */
-  before(engine: Engine): void {
-    if (!this.visible || this.reading || !this.host.gpu.device.features.has('timestamp-query') || performance.now() < this.nextSample) return;
-    this.nextSample = performance.now() + GPU_MS;
-    engine.profiler = this.prof ??= new FrameProfiler(this.host.gpu.device);
-    this.sampling = true;
+  /** A GPU timing (ms) of the frame drawn at rAF time `at` (gpusampler.ts). */
+  gpuSample(at: number, ms: number): void {
+    this.gpuSamples.push({ at, ms });
+    if (this.gpuSamples.length > GPU_KEEP) this.gpuSamples.shift();
   }
 
   /** After drawing it: `now` = its rAF time, then what it drew. */
-  frame(engine: Engine, now: number, scene: string, trans: ShownTrans | null): void {
-    if (this.sampling) {
-      this.sampling = false; this.reading = true;
-      engine.profiler = null;
-      const epoch = this.epoch;
-      this.prof!.read().then((p) => {
-        const ms = Object.values(p.gpu ?? {}).reduce((a, b) => a + b, 0);
-        if (ms > 0 && epoch === this.epoch) { this.gpuSamples.push({ at: now, ms }); if (this.gpuSamples.length > GPU_KEEP) this.gpuSamples.shift(); }
-      }).catch(() => { /* device lost */ }).finally(() => { this.reading = false; });
-    }
+  frame(now: number, scene: string, trans: ShownTrans | null): void {
     this.rec.frame(now, scene, trans);
     if (this.visible && now >= this.next) { this.next = now + DRAW_MS; this.draw(); }
   }
 
   private reset(): void {
-    this.rec.reset(); this.gpuSamples = []; this.epoch++; this.said.replaceChildren(); this.draw();
+    this.rec.reset(); this.gpuSamples = []; this.said.replaceChildren(); this.draw();
   }
 
   private gpuLine(now: number): string {
@@ -115,7 +96,7 @@ export class PerfView {
     const from = this.rec.since(this.span, now), s = this.gpuSamples.filter((x) => x.at >= from).map((x) => x.ms).sort((a, b) => a - b);
     if (!s.length) return 'GPU ms: no samples yet';
     const at = (q: number) => s[Math.max(0, Math.ceil(q * s.length) - 1)].toFixed(1);
-    return `GPU ms per frame: median ${at(0.5)}  p95 ${at(0.95)}  worst ${at(1)} (${s.length} sampled while open)`;
+    return `GPU ms per frame: median ${at(0.5)}  p95 ${at(0.95)}  worst ${at(1)} (${s.length} samples)`;
   }
 
   private data(): ReportInput {

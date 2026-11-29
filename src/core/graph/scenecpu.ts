@@ -33,7 +33,14 @@ export interface SceneCpu {
   force(plan: ForcePlan | null): void;
   /** An evolving scene: its resolved pools and every candidate's node (the GPU side builds them all at load). */
   evolve?: { ev: ResolvedEvolve; sockets: Socket[]; info(f: SceneFrame): EvolveInfo };
+  /**
+   * Every way the GPU side can draw the scene at `tick`, for building it ahead (src/web/engine.ts warm-up):
+   * each plan's frame (base and every section variant) and, in an evolving scene, each slot's candidate.
+   * Not hashed; nothing here changes what state() returns.
+   */
+  warmFrames(tick: number, F: FeatureSource): WarmFrame[];
 }
+export interface WarmFrame { plan: number; frame: CpuFrame; pick?: Record<string, number> }
 
 export function sceneCpu(g: SceneGraph, reg: Registry): SceneCpu {
   if (g.evolve) return evolveCpu(g, reg);
@@ -42,6 +49,7 @@ export function sceneCpu(g: SceneGraph, reg: Registry): SceneCpu {
   if (!g.sections) {
     return {
       graph: g, plans, force: () => {},
+      warmFrames: (tick, F) => [{ plan: 0, frame: evalCpu(base, tick, F) }],
       state: (tick, F, sub = 0) => { const cur = evalCpu(base, tick, F, sub); return { hash: cur.hash, plan: 0, cur, from: 0, prev: null, trans: null, step: null }; },
     };
   }
@@ -49,6 +57,7 @@ export function sceneCpu(g: SceneGraph, reg: Registry): SceneCpu {
   return {
     graph: g, plans,
     force: (p) => { forced = p; },
+    warmFrames: (tick, F) => plans.map((p, i) => ({ plan: i, frame: evalCpu(p, tick, F) })),
     state(tick, F, sub = 0) {
       const step = sectionStep(g, tick, F, (ref, t) => sample(ref, t, F), base.idHash, forced);
       const trans = sectionTransition(step, tick, F, sub), plan = step.idx + 1, from = step.prev + 1;
@@ -80,15 +89,18 @@ function evolveCpu(g: SceneGraph, reg: Registry): SceneCpu {
     }
     return p;
   };
-  const sockets: Socket[] = ev.slots.map((s, i) => ({
-    node: s.node,
-    cands: s.cands.map((_, c) => (c === 0 ? base : compile(candidateGraph(g, ev, i, c, reg), reg)).byId.get(s.node)!),
-  }));
+  /** Per slot, each candidate's plan (0 = base). */
+  const candPlans = ev.slots.map((s, i) => s.cands.map((_, c) => (c === 0 ? base : compile(candidateGraph(g, ev, i, c, reg), reg))));
+  const sockets: Socket[] = ev.slots.map((s, i) => ({ node: s.node, cands: candPlans[i].map((p) => p.byId.get(s.node)!) }));
   let forced: ForcePlan | null = null;
   return {
     graph: g, plans: [base],
     force: (p) => { forced = p; },
     evolve: { ev, sockets, info: (f) => stateInfo(ev, stateAt(ev, id, f.evolve!.step.k), id, reg) },
+    warmFrames: (tick, F) => [
+      { plan: 0, frame: evalCpu(base, tick, F) },
+      ...ev.slots.flatMap((s, i) => candPlans[i].slice(1).map((p, c) => ({ plan: 0, frame: evalCpu(p, tick, F), pick: { [s.node]: c + 1 } }))),
+    ],
     state(tick, F, sub = 0) {
       const step = evolveStep(ev, tick, F, id, forced), trans = evolveTransition(step, tick, F, sub);
       const sc = stateAt(ev, id, step.k), sp = step.prev === step.k ? sc : stateAt(ev, id, step.prev);

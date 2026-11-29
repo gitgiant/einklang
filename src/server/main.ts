@@ -17,6 +17,7 @@ import { fingerprint, keepFresh, type Cert } from './certs.ts';
 import { httpPort, httpsSetup, lanEnabled, publicUrl } from './https.ts';
 import { plainRequest, redirectTarget, type RedirectTargets } from './redirect.ts';
 import { Room, type VoteStore } from './room.ts';
+import type { PerfLine } from '../core/perf.ts';
 import { WsConn, MAX_FRAME } from './ws.ts';
 import { DEFAULT_PRESETS } from '../core/protocol.ts';
 import { parseVotes, type Vote } from '../core/votes.ts';
@@ -33,6 +34,8 @@ export interface ServerOpts {
   scenes?: string[];
   /** Append-only vote log (default: in memory). */
   votesFile?: string;
+  /** Frame reports from the hosts (src/core/perf.ts), one JSON line per entry. */
+  perfFile?: string;
   /** How POST /admin/restart restarts (default: it can't). */
   restart?: Restarter;
   /** Also serve TLS on `hosts`. `main` has `name`; `lan` is for clients that ask for anything else. */
@@ -48,6 +51,14 @@ export function fileVotes(file: string): VoteStore {
   return {
     load: () => (fs.existsSync(file) ? parseVotes(fs.readFileSync(file, 'utf8')) : []),
     append: (v: Vote) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, JSON.stringify(v) + '\n'); },
+  };
+}
+
+/** Frame reports appended to a JSONL file (created on the first report). */
+export function filePerf(file: string): (lines: PerfLine[]) => void {
+  return (lines) => {
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, lines.map((l) => JSON.stringify(l) + '\n').join('')); }
+    catch (e) { console.warn(`perf log: ${(e as Error).message}`); }
   };
 }
 
@@ -96,7 +107,7 @@ function refuseUpgrade(sock: Duplex, to: string): void {
 }
 
 export async function startServer(o: ServerOpts): Promise<Running> {
-  const room = new Room(undefined, undefined, { catalog: o.scenes, votes: o.votesFile ? fileVotes(o.votesFile) : undefined });
+  const room = new Room(undefined, undefined, { catalog: o.scenes, votes: o.votesFile ? fileVotes(o.votesFile) : undefined, perf: o.perfFile ? filePerf(o.perfFile) : undefined });
   const auto = setInterval(() => room.tickAuto(), 250);
   const restart = restartRoute(o.restart), boot = crypto.randomUUID(); // /scores tells processes apart by it
   let track: Buffer | null = null, trackType = 'application/octet-stream';
@@ -239,13 +250,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   const token = loadToken(path.join(root, '.einklang-token'));
   const lan = lanEnabled(process.env);
   const hosts = bindAddresses(lan);
-  const scenes = labCatalog(path.join(root, 'lab/scenes')), votesFile = path.join(root, 'data/votes.jsonl');
+  const scenes = labCatalog(path.join(root, 'lab/scenes')), votesFile = path.join(root, 'data/votes.jsonl'), perfFile = path.join(root, 'data/perf.jsonl');
   const restart = process.env.EINKLANG_SUPERVISED ? processRestarter(root, !!process.env.EINKLANG_RESPAWNED) : undefined;
   const main = async () => {
     const pubUrl = publicUrl(process.env), redirectPort = httpPort(process.env);
     const setup = await httpsSetup(process.env, root);
     const running = await startServer({
-      port, pub, token, hosts, scenes, votesFile, restart, publicUrl: pubUrl, httpPort: redirectPort,
+      port, pub, token, hosts, scenes, votesFile, perfFile, restart, publicUrl: pubUrl, httpPort: redirectPort,
       https: setup ? { port: setup.port, main: setup.main?.current, lan: setup.lan?.current, name: setup.name, lanNames: setup.lanNames } : undefined,
     });
     const { room, secure } = running;

@@ -17,13 +17,17 @@
 //                                  a scene with sections renders base and then each variant in turn (forced) and
 //                                  each one is also judged on its own frames
 //                                  then (GPU only, skip with --no-profile) the switch profile below, into the log and gate.md
-//   profile [--quick] [--res 1920x1080]   switch profile (scripts/lab/profile.ts): frame ms p50/p95/max over a scene
+//   profile [--quick] [--res 1920x1080] [--host-mode]   switch profile (scripts/lab/profile.ts): frame ms p50/p95/max over a scene
 //                                  switch, the first-frame hitch, GPU ms per pass section (timestamp queries), and every
-//                                  section change of the scenes with sections;
+//                                  section change of the scenes with sections; --host-mode: the engine as the pages
+//                                  run it (warm-up ahead of each switch, only 4 scenes keep their textures);
 //                                  lab/out/profile.md + profile.json
 //   new <kind> <vendor-slug> [--driver]   scaffold a piece (auto-shader unless --driver)
 //   new transition <vendor-slug>   scaffold lab/transitions/<id>/ (transition.json + mix.wgsl)
 //   fixtures                       list fixtures
+//   perf [--file data/perf.jsonl] [--since 2026-11-29] [--top 10] [--host name]
+//                                  the hosts' frame reports (src/core/perf.ts): per host + GPU adapter, the worst
+//                                  scenes (drop %, p95) and the worst transitions by the scene coming in
 //   import-space-sim [--src dir]   copy space_sim's own .vox assets into lab/assets/vox/ (+ index.json)
 //   sprite gen "<prompt>" --name id [--size 32] [--frames 4] [--palette <style|#hex,..>] [--colors 16]
 //                                  AI sprite via the image API: only with the brief's EINKLANG_IMAGEGEN=N and the host's
@@ -38,6 +42,7 @@
 //   feedback [--votes file]        vote digest: lab/feedback.json + lab/FEEDBACK.md from data/votes.jsonl, and
 //                                  scenes at net <= -2 get status retired (commit the result)
 // Spec: docs/prd-lab.md.
+import { aggregate, parsePerf, perfText } from '../../src/core/perf.ts';
 import { mkdirSync, writeFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -197,12 +202,12 @@ async function checkTransition(lab: Lab, id: string, fixtures: string[], seconds
 }
 
 /** The switch profile in a browser of its own (cold: no shader cache); markdown lines, also in lab/out/profile.md. */
-async function runProfile(w: number, h: number, transitions: string[], all: SceneGraph[], o: { cpu: boolean; quick: boolean; gpuOnly?: boolean }): Promise<string[]> {
+async function runProfile(w: number, h: number, transitions: string[], all: SceneGraph[], o: { cpu: boolean; quick: boolean; gpuOnly?: boolean; host?: boolean }): Promise<string[]> {
   const scenes = all.map((s) => s.id), acts = all.filter((s) => s.sections || s.evolve).map((s) => ({ scene: s.id, sections: sectionIds(s) }));
   const lab = await openLab({ width: w, height: h, cpu: o.cpu, cold: true, log: say });
   try {
     if (lab.cpu && o.gpuOnly) return ['## Switch profile', '', 'skipped: no GPU here', ''];
-    const r = await profileShow(lab, { scenes, acts, transitions, from: TRANS_FROM, to: TRANS_TO, res: `${w}x${h}`, quick: o.quick || lab.cpu, log: say });
+    const r = await profileShow(lab, { scenes, acts, transitions, from: TRANS_FROM, to: TRANS_TO, res: `${w}x${h}`, quick: o.quick || lab.cpu, log: say, host: o.host });
     const md = profileMd(r);
     mkdirSync(OUT, { recursive: true });
     writeFileSync(join(OUT, 'profile.md'), md.join('\n') + '\n');
@@ -290,6 +295,14 @@ async function main() {
     const lf = opt('license-file', '');
     if (lf) vendorAsset(`assets/fonts/${name}.LICENSE.txt`, readFileSync(lf), { license, source: `license text for ${key}` });
     say(`${key}: ${f.mode}, ${Object.keys(f.glyphs).length} glyphs, atlas ${f.atlasW}x${f.atlasH}`);
+    return;
+  }
+  if (cmd === 'perf') {
+    const file = resolve(opt('file', join(LAB, '../data/perf.jsonl')));
+    const host = opt('host', '');
+    const lines = existsSync(file) ? parsePerf(readFileSync(file, 'utf8')).filter((l) => !host || l.host === host) : [];
+    say(perfText(aggregate(lines, opt('since', '')), +opt('top', '10')));
+    if (!existsSync(file)) say(`(no ${file})`);
     return;
   }
   if (cmd === 'feedback') {
@@ -385,7 +398,7 @@ async function main() {
   if (cmd === 'profile') {
     const v = await validate();
     const [w, h] = opt('res', '1920x1080').split('x').map(Number);
-    const md = await runProfile(w, h, v.transitions, v.scenes, { cpu: flag('cpu'), quick: flag('quick') });
+    const md = await runProfile(w, h, v.transitions, v.scenes, { cpu: flag('cpu'), quick: flag('quick'), host: flag('host-mode') });
     for (const l of md) say(l);
     return;
   }
@@ -463,7 +476,7 @@ async function main() {
     }
     return;
   }
-  say(`usage: npm run lab -- validate | render <scene|piece|transition> | gate [--all] | new <kind|transition> <vendor-slug> | fixtures | feedback | import-space-sim   (see scripts/lab/cli.ts)`);
+  say(`usage: npm run lab -- validate | render <scene|piece|transition> | gate [--all] | new <kind|transition> <vendor-slug> | fixtures | feedback | perf | import-space-sim   (see scripts/lab/cli.ts)`);
   process.exit(cmd ? 1 : 0);
 }
 

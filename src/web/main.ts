@@ -7,7 +7,7 @@ import { fileSource, mapSource, silence, type FeatureSource } from '../core/feat
 import { EventLog, withEvents } from '../core/events.ts';
 import {
   modeTick, modeTickF, fixedScene, flowNAt, sceneAt, FLOW_N_DEFAULT, DEFAULT_PRESETS, DEFAULT_GRID, TRANS_BEATS, AUTO_BARS, DEFAULT_TRANS_BEATS, DEFAULT_AUTO_BARS,
-  type ClientMsg, type MediaRef, type Quant, type RoomState, type SceneStep, type ServerMsg, type TransType,
+  type ClientMsg, type HostPerf, type MediaRef, type Quant, type RoomState, type SceneStep, type ServerMsg, type TransType,
   ranTransition,
 } from '../core/protocol.ts';
 import './transitions.ts'; // installs the transition registry (lab/transitions/)
@@ -23,6 +23,7 @@ import { sameFile, type Fingerprint } from './playlist.ts';
 import { DebugPanel, Rate, type Counters } from './debug.ts';
 import { FrameStats } from './framestats.ts';
 import { PerfView } from './perfpanel.ts';
+import { HostRender, shownOf } from './hostrender.ts';
 import { PadRelay } from './pads.ts';
 import { fxAt, PAD_COLORS, type Fx } from '../core/fx.ts';
 import { parseLrc } from '../core/lrc.ts';
@@ -482,12 +483,15 @@ async function setMidi(on: boolean) {
 midiBtn.onclick = () => setMidi(!midi.enabled);
 if (lsGet('midi') === '1') setMidi(true);
 
+/** A host's GPU adapter, fps and render scale for the hosts list, e.g. `nvidia turing … · 58 fps · 75% 1920x1080`. */
+const perfLine = (p: HostPerf) => `${p.adapter.slice(0, 48)} · ${p.fps} fps · ${Math.round(p.scale * 100)}% ${p.size[0]}x${p.size[1]}`;
+
 function renderHosts() {
   const el = $('hosts');
   el.replaceChildren();
   for (const h of room.hosts) {
     const name = document.createElement('span');
-    name.textContent = h.name + (h.id === me ? ' (this)' : '') + (h.rtc ? ` · ${h.rtc}` : '');
+    name.textContent = h.name + (h.id === me ? ' (this)' : '') + (h.rtc ? ` · ${h.rtc}` : '') + (h.perf ? ` · ${perfLine(h.perf)}` : '');
     if (h.id === me) name.className = 'me';
     const sel = document.createElement('select');
     sel.add(new Option('own default', ''));
@@ -564,6 +568,8 @@ const onState = () => { renderHosts(); pick.value = room.scene.id; votes.show();
 listeners.state.push(onState);
 let padsLine = () => 'pads: none';
 setInterval(() => { $('padsLine').textContent = padsLine(); }, 1000);
+/** The display tab's render scale / max fps (filled once WebGPU is up). */
+const renderEl = document.createElement('div');
 const sheet = pickerSheet({
   // the room's live scenes, in its order (retired ones can't be switched to)
   scenes: () => room.presets.map((id) => ({ ...(sceneMeta.get(id) ?? { id, name: id, vendor: '', tags: [], created: '' }), score: room.scores?.[id] ?? 0 })),
@@ -589,6 +595,7 @@ const sheet = pickerSheet({
   },
   input: inputEl,
   restart: restartControl(withToken),
+  render: renderEl,
   extra: [{ name: 'room', el: $('room') }],
   info: () => info,
   setInfo: (on) => { info = on; showHud(); },
@@ -642,6 +649,9 @@ async function start() {
   const rate = new Rate();
   const nameOf = (id: number | null) => (id === null ? 'none' : (room.hosts.find((h) => h.id === id)?.name ?? `#${id}`) + (id === me ? ' (this)' : ''));
   const perf = new PerfView({ gpu, sceneName, transName, close: () => debug.toggle(false) });
+  // render size (per host, never hashed), frame reports to the server, warm-up of the room's next pick
+  const hr = new HostRender(gpu, [engine], { report: (r) => send({ t: 'perf', r }), perf, warm: qs.get('warm') !== '0' });
+  renderEl.append(hr.el);
   const debug: DebugPanel = panel = new DebugPanel(() => {
     const r = rate.sample(net), f = lastF;
     const hasWave = window.__ek?.wave ? 'streamed' : 'none (scope synthesizes)';
@@ -698,6 +708,7 @@ async function start() {
 
   const loop = (rafNow?: number) => {
     requestAnimationFrame(loop);
+    if (rafNow !== undefined && !hr.draw(rafNow)) return; // max fps
     // display time: tick f plus a sub-tick (0..255) that closed-form scenes interpolate to
     const tF = modeTickF(room, sNow() + offsetMs), f = Math.floor(tF), sub = interp ? Math.floor((tF - f) * 256) : 0;
     let F: FeatureSource, label: string;
@@ -715,12 +726,13 @@ async function start() {
     pads.poll();
     const FE = withEvents(F, events);
     const fx = (lastFx = fxAt(events, f));
-    perf.before(engine);
+    engine.warm = room.next ?? null;
+    hr.before(performance.now());
     const hash = engine.frame(f, FE, fx, room.scene, sub);
     lastHash = hash; lastF = f;
     fstats.frame(performance.now(), engine.transition?.type ?? null);
     debug.frame(f);
-    if (rafNow !== undefined) perf.frame(engine, rafNow, engine.scene.def.id, engine.transition);
+    if (rafNow !== undefined) { perf.frame(rafNow, engine.scene.def.id, engine.transition); hr.after(rafNow, shownOf(engine)); }
     lastTick = Math.max(lastTick, f);
     const dbg = (window.__ek ??= { hashes: new Map(), scene: '', view: 0, events: 0, wave: false, trans: '', transSeen: [] as string[] });
     dbg.trans = engine.transition?.type ?? '';
@@ -740,6 +752,7 @@ async function start() {
         `${label}  ·  ${tr ? names.get(tr.from) : engine.scene.def.name}${pending}`,
         `tick ${f}  hash ${hash}`,
         fstats.line(transName),
+        hr.line(),
         MEDIA.shareLine(),
         st,
         FE.get(f, K_BPM) ? `midi ${FE.get(f, K_BPM)} bpm  beat ${FE.get(f, K_BAR) + 1}/4` : null,

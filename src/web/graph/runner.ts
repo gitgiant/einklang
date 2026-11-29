@@ -42,28 +42,51 @@ const usageOf = (f: GPUTextureFormat) =>
   GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST
   | (f === 'rgba16float' ? GPUTextureUsage.STORAGE_BINDING : 0);
 
-/** Same-size textures reused across nodes once their last reader has run. */
+/** Pool sizes kept (the shown size, a transition's, the warm-up's): older ones are destroyed. */
+const POOL_SIZES = 3;
+/**
+ * Same-size textures reused across nodes once their last reader has run. One bucket per size, the
+ * last few kept, so a render-scale change (a transition at a lower scale) doesn't reallocate.
+ */
 class TexPool {
-  private free = new Map<GPUTextureFormat, GPUTexture[]>();
-  private all: GPUTexture[] = [];
+  private sizes = new Map<string, { free: Map<GPUTextureFormat, GPUTexture[]>; all: GPUTexture[] }>();
+  private cur: { free: Map<GPUTextureFormat, GPUTexture[]>; all: GPUTexture[] } | null = null;
   w = 0; h = 0;
   private device: GPUDevice;
   constructor(device: GPUDevice) { this.device = device; }
+  /** Make w x h current (true when it changed). */
   resize(w: number, h: number): boolean {
-    if (w === this.w && h === this.h) return false;
-    for (const t of this.all) t.destroy();
-    this.all = []; this.free.clear(); this.w = w; this.h = h;
+    if (w === this.w && h === this.h && this.cur) return false;
+    const k = `${w}x${h}`;
+    let e = this.sizes.get(k);
+    if (e) this.sizes.delete(k);
+    else e = { free: new Map(), all: [] };
+    this.sizes.set(k, e);
+    for (const [old, b] of this.sizes) {
+      if (this.sizes.size <= POOL_SIZES) break;
+      for (const t of b.all) t.destroy();
+      this.sizes.delete(old);
+    }
+    this.cur = e; this.w = w; this.h = h;
     return true;
   }
   get(format: GPUTextureFormat, label: string): GPUTexture {
-    const t = this.free.get(format)?.pop();
+    const t = this.cur!.free.get(format)?.pop();
     if (t) return t;
     const n = this.device.createTexture({ size: [this.w, this.h], format, label, usage: usageOf(format) });
-    this.all.push(n);
+    this.cur!.all.push(n);
     return n;
   }
-  put(t: GPUTexture): void { const l = this.free.get(t.format as GPUTextureFormat) ?? []; l.push(t); this.free.set(t.format as GPUTextureFormat, l); }
-  destroy(): void { for (const t of this.all) t.destroy(); this.all = []; this.free.clear(); this.w = this.h = 0; }
+  put(t: GPUTexture): void {
+    const b = this.sizes.get(`${t.width}x${t.height}`);
+    if (!b) return; // its size was dropped (destroyed with it)
+    const f = t.format as GPUTextureFormat, l = b.free.get(f) ?? [];
+    l.push(t); b.free.set(f, l);
+  }
+  destroy(): void {
+    for (const b of this.sizes.values()) for (const t of b.all) t.destroy();
+    this.sizes.clear(); this.cur = null; this.w = this.h = 0;
+  }
 }
 
 /** An auto-shader piece's pipeline, one per piece and device, compiled in the background (createRenderPipelineAsync). */
@@ -213,19 +236,23 @@ export class GraphRunner {
     return inst ? { kind: 'driver', inst } : { kind: 'cpu' };
   }
 
-  /** Size the pool for w x h (a new size drops every texture, feedback included). */
+  /** Size the pool for w x h (a new size drops the feedback textures; pool buckets of recent sizes stay). */
   private size(w: number, h: number): void {
-    this.sized = `${w}x${h}`;
-    if (this.pool.resize(w, h)) for (const r of this.runs) if (r.kind === 'auto' && r.fb) { r.fb.forEach((t) => t.destroy()); r.fb = null; }
+    const key = `${w}x${h}`;
+    if (this.sized !== key) for (const r of this.runs) if (r.kind === 'auto' && r.fb) { r.fb.forEach((t) => t.destroy()); r.fb = null; }
+    this.sized = key;
+    this.prepared.delete(key);
+    this.pool.resize(w, h);
   }
 
   /** A node's image outputs for this frame: its feedback texture (flipped when `flip`) or pooled ones (recorded in `pooled`). */
-  private outputs(a: Alt, key: string, w: number, h: number, pooled: Map<string, GPUTexture>, flip: boolean): Record<string, GPUTexture> {
+  private outputs(a: Alt, key: string, w: number, h: number, pooled: Map<string, GPUTexture>, flip: boolean, noFb = false): Record<string, GPUTexture> {
     const { run: r, pn } = a, m = pn.def.manifest, id = pn.node.id;
     const outTex: Record<string, GPUTexture> = {};
     for (const [p, s] of Object.entries(m.ports.out)) {
       if (!isTexPort(s.type)) continue;
       if (r.kind === 'auto' && m.feedback) {
+        if (noFb) continue;
         r.fb ??= [0, 1].map(() => this.device.createTexture({ size: [w, h], format: TEX_FORMAT[s.type as 'tex'], label: `${id}.fb`, usage: usageOf(TEX_FORMAT[s.type as 'tex']) })) as [GPUTexture, GPUTexture];
         if (flip) r.cur ^= 1;
         outTex[p] = r.fb[r.cur];
@@ -249,17 +276,35 @@ export class GraphRunner {
   /**
    * Allocate the textures a w x h frame needs (pool and feedback), without encoding anything: the
    * engine calls it while a switch to this scene is pending, so its first frame doesn't allocate.
-   * Pieces that allocate inside frame() still do that on their first frame.
+   * While the runner draws at another size (the outgoing scene of a transition at a lower scale), only
+   * that size's pool bucket fills: the shown size and its feedback stay. Pieces that allocate inside
+   * frame() still do that on their first frame.
    */
   prepare(w: number, h: number): void {
-    if (this.sized === `${w}x${h}`) return;
-    this.size(w, h);
+    const key = `${w}x${h}`;
+    if (this.sized === key || this.prepared.has(key)) return;
+    const other = this.sized !== '' ? [this.pool.w, this.pool.h] as const : null;
+    if (other) this.pool.resize(w, h); else this.size(w, h);
     const pooled = new Map<string, GPUTexture>();
     this.nodes.forEach((mn, i) => {
-      for (const a of mn.alts?.slice(1) ?? []) { const own = new Map<string, GPUTexture>(); this.outputs(a, mn.key, w, h, own, false); for (const t of own.values()) this.pool.put(t); }
-      this.outputs(mn, mn.key, w, h, pooled, false); this.release(i, pooled);
+      for (const a of mn.alts?.slice(1) ?? []) { const own = new Map<string, GPUTexture>(); this.outputs(a, mn.key, w, h, own, false, !!other); for (const t of own.values()) this.pool.put(t); }
+      this.outputs(mn, mn.key, w, h, pooled, false, !!other); this.release(i, pooled);
     });
     for (const t of pooled.values()) this.pool.put(t);
+    if (other) { this.pool.resize(other[0], other[1]); this.prepared.add(key); }
+  }
+  /** Sizes prepare() filled while drawing at another one. */
+  private prepared = new Set<string>();
+
+  /** Free the pool, feedback and pieces' own frame-sized textures (the scene hasn't shown for a while); the next frame or prepare allocates again. */
+  freeTextures(): void {
+    this.pool.destroy(); this.sized = ''; this.prepared.clear();
+    for (const r of this.runs) {
+      if (r.kind === 'auto' && r.fb) { r.fb.forEach((t) => t.destroy()); r.fb = null; }
+      // pieces with frame-sized textures of their own free them too (optional GpuInstance.release; the next frame allocates again)
+      else if (r.kind === 'driver') (r.inst as { release?: () => void } | null)?.release?.();
+    }
+    for (const mn of this.nodes) (mn.mixer as { release?: () => void } | null | undefined)?.release?.();
   }
 
   /** Encode plan 0 for one frame into `target` (an HDR scene texture with COPY_DST). */
@@ -354,8 +399,36 @@ export class GraphRunner {
     for (const [p, v] of Object.entries(res)) gpuVals.set(`${mn.key}.${p}`, v);
   }
 
-  /** Encode one frame of each job's plan into its target; nodes the plans share run once. */
-  encodeJobs(enc: GPUCommandEncoder, jobs: Job[], pads: PadFx = NO_FX): void {
+  /** Node instances (socket candidates included) that have drawn at least once. */
+  private warmed = new Set<Alt>();
+
+  /**
+   * Build ahead: draw the next `n` nodes that never ran (of any job in `jobs`: each plan, each socket
+   * candidate) into `target` (small: what costs is the first run, not the pixels). A job runs up to its
+   * last new node, its inputs first. Returns how many nodes are still cold (0 = all of them drew once).
+   * The pool's shown size is not kept: the engine only warms a scene that isn't drawing.
+   */
+  warmStep(enc: GPUCommandEncoder, jobs: Job[], pads: PadFx, n: number): number {
+    let cold = 0, ran = false;
+    for (const job of jobs) {
+      const need = [...this.live([job]).keys()].sort((a, b) => a - b);
+      const fresh = need.filter((i) => !this.warmed.has(this.altsOf(this.nodes[i], job).cur));
+      if (!fresh.length) continue;
+      if (ran || n <= 0) { cold += fresh.length; continue; }
+      const take = fresh.slice(0, n);
+      this.encodeJobs(enc, [job], pads, take[take.length - 1] + 1);
+      cold += fresh.length - take.length; n -= take.length; ran = true;
+    }
+    this.sized = ''; // the next real frame (or prepare) sizes again
+    return cold;
+  }
+
+  /**
+   * Encode one frame of each job's plan into its target; nodes the plans share run once. `limit`: only
+   * the first `limit` merged nodes (dependencies come first, so each one's inputs ran): the engine's
+   * warm-up builds a scene a few nodes per frame. A target gets its copy only when its output ran.
+   */
+  encodeJobs(enc: GPUCommandEncoder, jobs: Job[], pads: PadFx = NO_FX, limit = Infinity): void {
     const w = jobs[0].target.width, h = jobs[0].target.height;
     this.size(w, h);
     const need = this.live(jobs);
@@ -365,8 +438,9 @@ export class GraphRunner {
 
     this.nodes.forEach((mn, i) => {
       const live = need.get(i);
-      if (!live) return;
+      if (!live || i >= limit) return;
       const { cur, old } = this.altsOf(mn, live.job);
+      this.warmed.add(cur); if (old) this.warmed.add(old);
       if (old && live.job.blend) this.runSwap(enc, mn, cur, old, live, gpuVals, pooled, pads, w, h);
       else {
         const outTex = this.outputs(cur, mn.key, w, h, pooled, true);

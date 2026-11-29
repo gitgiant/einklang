@@ -64,6 +64,11 @@ export interface ProfileOpts {
    * scene's transition for it (`ticks` is ignored: the transition's own length), then `after`.
    */
   section?: { from: string; to: string };
+  /**
+   * Like a host page (engine.ts): build `to` ahead while the switch is pending (warm-up) and keep only
+   * the last 4 scenes' frame-sized textures. Stays on for the rest of the page once set.
+   */
+  host?: boolean;
 }
 export interface ProfileFrame {
   /** Ticks from the switch (negative: before it). */
@@ -295,6 +300,8 @@ async function main() {
         sc.force(plan);
         sched = undefined;
       }
+      if (o.host) { engine.warmOn = true; engine.keepScenes = 4; engine.releaseAfter = 30000; }
+      engine.warm = o.host ? o.to : null;
       await d.queue.onSubmittedWorkDone();
       engine.profiler = prof;
       try {

@@ -3,7 +3,7 @@
 import { CUE_MAX, CUE_PAD, FPS, LIVE_DELAY, RESEED_TICKS, STRIDE, WAVE_BYTES } from '../core/constants.ts';
 import {
   CUT, DEFAULT_GRID, FLOW_N_DEFAULT, FLOW_N_MAX, FLOW_N_MIN, flowNAt, DEFAULT_PRESETS, INPUT_DELAY, fixedScene, modeTick, modeTickF, nextBoundary, sceneAt,
-  type ClientMsg, type ClockMsg, type HostInfo, type MediaRef, type Mode, type Quant, type RoomState, type SceneStep, type ServerMsg,
+  type ClientMsg, type ClockMsg, type HostInfo, type HostPerf, type MediaRef, type Mode, type Quant, type RoomState, type SceneStep, type ServerMsg,
   type TickEvent, type TransReq, type TransSched, type TransType,
 } from '../core/protocol.ts';
 import { AUTO_BARS, DEFAULT_AUTO_BARS, DEFAULT_TRANS_BEATS } from '../core/protocol.ts';
@@ -12,6 +12,7 @@ import { CUT_ID, pickRandom, resolveTrans } from '../core/transitions.ts';
 import './transitions.ts'; // installs the registry from lab/transitions/
 import { cleanLyrics } from '../core/lrc.ts';
 import { stateKey } from '../core/events.ts';
+import { cleanReport, perfLines, type PerfLine } from '../core/perf.ts';
 import type { WsConn } from './ws.ts';
 
 /** Keep features and events for two reseed periods: covers a sim fast-forward from the last reseed. */
@@ -36,7 +37,7 @@ function sanitize(type: string, p: unknown): { ok: boolean; payload?: unknown } 
   return { ok: true, payload: p };
 }
 
-interface Client { id: number; ws: WsConn; name: string | null; cap: number | null; addr: string | null; rtc: string | null }
+interface Client { id: number; ws: WsConn; name: string | null; cap: number | null; addr: string | null; rtc: string | null; perf: HostPerf | null; perfAt: number }
 
 /** Largest relayed signaling message (an SDP offer is a few KB). */
 const MAX_RTC_BYTES = 32 * 1024;
@@ -52,7 +53,11 @@ export interface RoomOpts {
   /** Every live scene id, in list order (default: the v1 presets). Scenes retired by votes drop out of `presets`. */
   catalog?: string[];
   votes?: VoteStore;
+  /** Where frame reports go (data/perf.jsonl on the server; dropped when unset). */
+  perf?: (lines: PerfLine[]) => void;
 }
+/** A host's reports closer together than this are dropped (they come every ~30 s and on scene changes). */
+const PERF_MIN_MS = 4000;
 
 /** A transition request from a message: a registered id (short core names mapped) or 'random'; null if unusable. */
 /** A play message's file reference: name, size and hash only (no file is ever sent). */
@@ -107,6 +112,7 @@ export class Room {
   private rand: () => number;
   private catalog: string[];
   private votes: VoteStore;
+  private perfOut: ((lines: PerfLine[]) => void) | null;
   private tallies: Map<string, Tally>;
   private transTallies: Map<string, Tally>;
   /** Tick the auto-rotation was (re)started or last switched at. */
@@ -118,6 +124,7 @@ export class Room {
     this.now = now; this.rand = rand;
     this.catalog = opts.catalog?.length ? [...opts.catalog] : [...DEFAULT_PRESETS];
     this.votes = opts.votes ?? memoryVotes();
+    this.perfOut = opts.perf ?? null;
     const stored = this.votes.load();
     this.tallies = tally(stored);
     this.transTallies = tally(stored, 'transition');
@@ -141,7 +148,7 @@ export class Room {
 
   /** `addr`: the client's IP as the server sees it (relayed with its signaling). */
   join(ws: WsConn, addr: string | null = null): void {
-    const c: Client = { id: this.nextId++, ws, name: null, cap: null, addr, rtc: null };
+    const c: Client = { id: this.nextId++, ws, name: null, cap: null, addr, rtc: null, perf: null, perfAt: -Infinity };
     this.clients.set(c.id, c);
     ws.onmessage = (d) => this.onMessage(c, d);
     ws.onclose = () => {
@@ -172,7 +179,8 @@ export class Room {
   private broadcastState(): void {
     this.state.hosts = [...this.clients.values()]
       .filter((c) => c.name !== null)
-      .map((c): HostInfo => ({ id: c.id, name: c.name!, view: this.viewByName.get(c.name!) ?? null, cap: c.cap, rtc: c.rtc }));
+      .map((c): HostInfo => ({ id: c.id, name: c.name!, view: this.viewByName.get(c.name!) ?? null, cap: c.cap, rtc: c.rtc, perf: c.perf }));
+    this.state.next = this.state.auto ? this.nextAuto() ?? null : null;
     this.broadcast({ t: 'state', ...this.state });
   }
 
@@ -314,6 +322,7 @@ export class Room {
         c.rtc = s;
         return c.name !== null ? this.broadcastState() : undefined;
       }
+      case 'perf': return this.onPerf(c, m.r);
       case 'stop':
         this.leader = null; this.fileFeat = null;
         this.setMode({ mode: 'idle' });
@@ -472,6 +481,7 @@ export class Room {
     this.tallies.set(sceneId, tl);
     this.refreshList();
     const s = score(tl), retired = s <= RETIRE_AT;
+    if (v < 0 && this.preNext === sceneId) this.preNext = null;
     this.broadcast({ t: 'vote', scene: sceneId, vote: v, score: s, retired, host: c ? (c.name ?? `host ${c.id}`) : null });
     const showing = sceneAt(this.state.scene, t) === sceneId || this.state.scene.id === sceneId;
     if (v < 0 && showing && (skip || retired)) {
@@ -525,6 +535,29 @@ export class Room {
    * Auto-rotation: call a few times a second. Once the current scene has shown for `bars` bars and nothing is
    * pending, ask for a weighted pick on the next bar.
    */
+  /** The rotation's next pick, chosen ahead (and again when it is shown, retired or thumbed down). */
+  private nextAuto(): string | undefined {
+    const s = this.state, p = this.preNext;
+    if (p && p !== s.scene.id && s.presets.includes(p)) return p;
+    const pick = pickWeighted(s.presets, s.scores, this.rand(), s.scene.id);
+    this.preNext = pick ?? null;
+    return pick;
+  }
+  private preNext: string | null = null;
+
+  /** A frame report: one line per entry to the perf log, the host's fps / scale into the hosts list. */
+  private onPerf(c: Client, raw: unknown): void {
+    const t = this.now();
+    if (c.name === null || t - c.perfAt < PERF_MIN_MS) return;
+    const r = cleanReport(raw);
+    if (!r) return;
+    c.perfAt = t;
+    if (r.entries.length) this.perfOut?.(perfLines(r, c.name, new Date().toISOString()));
+    const p: HostPerf = { adapter: r.adapter, fps: Math.round(r.fps), scale: r.scale, size: r.size }, o = c.perf;
+    c.perf = p;
+    if (!o || o.adapter !== p.adapter || o.scale !== p.scale || Math.abs(o.fps - p.fps) >= 3 || o.size.join() !== p.size.join()) this.broadcastState();
+  }
+
   tickAuto(): void {
     const a = this.state.auto, s = this.state;
     if (!a || (s.mode === 'file' && s.paused !== null) || s.presets.length < 2) return;
@@ -534,7 +567,10 @@ export class Room {
     const from = Math.max(this.autoFrom, end), bar = s.grid.tpb * 4;
     if (t + bar < from + a.bars * bar) return;
     this.autoFrom = t;
-    if (this.requestScene(undefined, undefined, 'bar', a.trans, true)) this.autoSched = this.state.scene;
+    // the pick hosts have been building ahead; requestScene's broadcast then names the one after it
+    const id = this.nextAuto();
+    this.preNext = null;
+    if (this.requestScene(id, undefined, 'bar', a.trans, id === undefined)) this.autoSched = this.state.scene;
   }
 
   /** `{type, beats}` from a request -> a concrete effect, its length frozen to ticks, and a seed. */

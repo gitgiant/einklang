@@ -63,7 +63,10 @@ export interface HostInfo {
   id: number; name: string; view: number | null; cap: number | null;
   /** Its room stream (roomstream.ts): the leader's send line, or a receiver's status ("connected 104 ms", "failed"). */
   rtc?: string | null;
+  /** Its last frame report (src/core/perf.ts): GPU adapter, fps, render scale and size. */
+  perf?: HostPerf | null;
 }
+export interface HostPerf { adapter: string; fps: number; scale: number; size: [number, number] }
 
 /** Flow particle budget bounds (powers of two) and the count used before any host reports. */
 export const FLOW_N_MIN = 1 << 12, FLOW_N_MAX = 1 << 20, FLOW_N_DEFAULT = 1 << 17;
@@ -109,6 +112,8 @@ export type RoomState = Mode & {
   auto: AutoRot | null;
   /** Live mode: the leader streams its shared tab's / screen's video to the other hosts (WebRTC, roomstream.ts). */
   share?: number | null;
+  /** Auto-rotation's next pick, chosen ahead so hosts can build it while the current scene shows (engine warm-up). */
+  next?: string | null;
 };
 
 /** An input event, stamped by the server with the tick on which every host applies it. */
@@ -143,7 +148,9 @@ export type ClientMsg =
   /** WebRTC signaling for the room stream, relayed to host `to`. */
   | { t: 'rtc'; to: number; d: RtcSignal }
   /** This host's room-stream status line (HostInfo.rtc). */
-  | { t: 'rtcstat'; s: string | null };
+  | { t: 'rtcstat'; s: string | null }
+  /** This host's frame report (src/core/perf.ts; data/perf.jsonl), and its fps / scale for the hosts list. */
+  | { t: 'perf'; r: unknown }
 
 export type ServerMsg =
   | { t: 'pong'; c: number; s: number }
