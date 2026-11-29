@@ -17,7 +17,6 @@ import { shader } from '../gpu/gpu.ts';
 import { autoFragment, autoLayout, defaultPalette, writeAuto, type AutoLayout } from './auto.ts';
 import { LIB } from './registry.ts';
 import { MEDIA } from '../media.ts';
-import { profTag } from '../gpu/profile.ts';
 
 export type Budget = GpuInit['budget'];
 
@@ -364,8 +363,6 @@ export class GraphRunner {
       if (CPU_PORTS.includes(m.ports.in![p].type)) { const [n, q] = splitRef(ref); ins[p] = frame.outs.get(n)?.[q]; }
       else if (!use || use.includes(p)) ins[p] = gpuVals.get(a.inputs[p]);
     }
-    const pt = profTag(`n:${id}:${m.id}`);
-    try {
     if (r.kind === 'auto') this.runAuto(enc, r, ins, outTex, params, frame, w, h);
     else if (r.kind === 'driver' && r.inst) {
       const res = r.inst.frame({ ...frame.base, ...frame.helpers.get(id)!, params, in: ins, device: this.device, enc, width: w, height: h, out: outTex, cpu: cpu ?? {}, pads });
@@ -374,7 +371,6 @@ export class GraphRunner {
       return out;
     }
     return {};
-    } finally { if (pt) profTag(pt); }
   }
 
   /**
@@ -393,9 +389,7 @@ export class GraphRunner {
       if (p === mixed && mn.mixer) {
         shown = this.pool.get('rgba16float', `${mn.pn.node.id}.${p}.swap`);
         const tr = blend.trans, params = { type: tr.kind, p: tr.p, flash: tr.flash16 / 65536, seed: tr.seed, roll: tr.roll, pads: true }, ins = { a: a[p], b: t };
-        const pm = profTag('n:swapmix');
         mn.mixer.frame({ ...frame.base, ...noHelpers(params, ins), params, in: ins, device: this.device, enc, width: w, height: h, out: { out: shown }, cpu: {}, pads });
-        if (pm) profTag(pm);
         const own = fresh.get(`${mn.key}.${p}`);
         if (own) { tmp.set(`${mn.key}.${p}`, own); fresh.delete(`${mn.key}.${p}`); }
         fresh.set(`${mn.key}.${p}`, shown);
