@@ -1,0 +1,33 @@
+{
+  "id": "agy-cel-noir",
+  "kind": "effect",
+  "name": "Ink noir cel shader",
+  "doc": "Renders media or a scene as high-contrast black-and-white graphic-novel cel ink with controllable tone bands, a bass-pulsing spot colour, heavy calligraphic brush outlines from its edges, beat-sweeping venetian-blind light bars, slanted noir rain, and 35mm film grain.",
+  "ports": {
+    "in": {
+      "in": { "type": "tex", "doc": "source media image or video (e.g. core-media.out)" },
+      "luma": { "type": "mask", "optional": true, "doc": "optional perceptual brightness mask (core-media.luma)" },
+      "edges": { "type": "field", "optional": true, "doc": "optional luma gradient field (core-media.edges) for heavy brush outlines" }
+    },
+    "out": {
+      "out": { "type": "tex" }
+    }
+  },
+  "params": {
+    "bands": { "type": "int", "default": 2, "min": 2, "max": 6, "doc": "number of cel-ink tonal bands (2 = stark black-and-white ink; 3-6 = stepped ink wash with cross-hatching)" },
+    "threshold": { "type": "float", "default": 0.44, "min": 0.15, "max": 0.85, "doc": "chiaroscuro key-light threshold separating deep shadow ink from bright paper white" },
+    "ink": { "type": "float", "default": 1.15, "min": 0.0, "max": 2.5, "doc": "heavy calligraphic brush outline weight from edges and cel contours" },
+    "spot_color": { "type": "color", "default": "#e81024", "doc": "single noir spot colour (crimson red by default) extracted from vivid/matching accents" },
+    "spot_mix": { "type": "float", "default": 0.88, "min": 0.0, "max": 1.5, "doc": "coverage and presence of the spot colour isolation" },
+    "spot_pulse": { "type": "float", "default": 0.9, "min": 0.0, "max": 2.0, "doc": "bass-driven luminance and glow surge on the spot colour" },
+    "blinds": { "type": "float", "default": 0.78, "min": 0.0, "max": 1.5, "doc": "venetian-blind light bars sweeping across the picture with the beat" },
+    "blinds_angle": { "type": "float", "default": 0.24, "min": -0.8, "max": 0.8, "doc": "tilt angle of the venetian-blind slats in radians" },
+    "rain": { "type": "float", "default": 0.82, "min": 0.0, "max": 1.5, "doc": "slanted multi-layer noir rain streaks catching the venetian light" },
+    "hatch": { "type": "float", "default": 0.55, "min": 0.0, "max": 1.2, "doc": "hand-inked diagonal cross-hatching in midtone and shadow transitions" },
+    "grain": { "type": "float", "default": 0.42, "min": 0.0, "max": 1.2, "doc": "35mm monochrome silver-halide film grain and paper tooth" }
+  },
+  "shader": "main.wgsl",
+  "budget": { "ms": 0.45, "scales": "res" },
+  "tags": ["cel", "noir", "ink", "monochrome", "rain", "film", "comic", "media"],
+  "author": { "vendor": "agy", "model": "gemini-4-neon-high" }
+}
