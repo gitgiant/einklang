@@ -17,18 +17,19 @@ export type ScaleMode = 'auto' | '100' | '75' | '50';
 export const SCALE_MODES: readonly { id: ScaleMode; name: string }[] = [
   { id: 'auto', name: 'auto' }, { id: '100', name: '100%' }, { id: '75', name: '75%' }, { id: '50', name: '50%' },
 ];
-export const MAX_FPS = [0, 120, 60, 30] as const;
+/** Max fps choices (0 = uncapped); 60 by default: a 120-240 Hz screen otherwise gives each frame 4-8 ms. */
+export const MAX_FPS = [60, 30, 0] as const;
 export type MaxFps = (typeof MAX_FPS)[number];
 export interface RenderSettings { mode: ScaleMode; maxFps: MaxFps }
-export const DEFAULT_RENDER: RenderSettings = { mode: 'auto', maxFps: 0 };
+export const DEFAULT_RENDER: RenderSettings = { mode: 'auto', maxFps: 60 };
 
+/** Stored settings carry `v`: saves from before the 60 fps default (no `v`) keep a 30 cap, anything else becomes 60. */
+export const SETTINGS_V = 2;
 export function parseSettings(s: string | null): RenderSettings {
   try {
-    const o = JSON.parse(s ?? '') as Partial<RenderSettings>;
-    return {
-      mode: SCALE_MODES.some((m) => m.id === o.mode) ? o.mode! : DEFAULT_RENDER.mode,
-      maxFps: (MAX_FPS as readonly number[]).includes(o.maxFps as number) ? o.maxFps! : DEFAULT_RENDER.maxFps,
-    };
+    const o = JSON.parse(s ?? '') as Partial<RenderSettings> & { v?: number };
+    const fps = (MAX_FPS as readonly number[]).includes(o.maxFps as number) && (o.v === SETTINGS_V || o.maxFps === 30) ? o.maxFps! : DEFAULT_RENDER.maxFps;
+    return { mode: SCALE_MODES.some((m) => m.id === o.mode) ? o.mode! : DEFAULT_RENDER.mode, maxFps: fps };
   } catch { return { ...DEFAULT_RENDER }; }
 }
 
@@ -70,9 +71,9 @@ export const RULES = {
   fit: 0.8,
   /** Raise when the next step up is predicted under this share (gap to `over`: no oscillation). */
   raise: 0.7,
-  /** Transitions start at the largest step whose predicted A + B cost fits this share. */
+  /** Transitions start at the largest step whose predicted B + mix cost fits this share (A is a held frame, engine.ts). */
   trans: 0.85,
-  /** The mix's share on top of the two scenes. */
+  /** The mix's share on top of the incoming scene. */
   mix: 1.1,
   /** Without GPU timing: share of dropped frames (> DROP_AT x interval) in the last second that drops. */
   drops: 0.1,
@@ -103,7 +104,7 @@ const idxOf = (s: number) => { let best = 0; STEPS.forEach((x, i) => { if (Math.
  *    predicted under `raise` x budget, or no drops at all without timestamps); a raise undone within
  *    6 s doubles that step's hold.
  *  - transition: starts at max(outgoing step, incoming scene's remembered step, the step whose
- *    predicted A + B + mix cost fits) + the learned extra; drops faster (2 samples / 3 missed
+ *    predicted B + mix cost fits: A is held) + the learned extra; drops faster (2 samples / 3 missed
  *    frames); never raises. The incoming scene keeps that step when it ends (no realloc), then
  *    raises as usual.
  *  - a cut / page start: the scene's remembered step (or the one its remembered cost fits).
@@ -177,8 +178,9 @@ export class ScaleController {
     if (v.trans) {
       const a = this.mem.scenes[v.trans.from], b = this.mem.scenes[v.trans.to];
       lv = Math.max(lv, b ? idxOf(b.s) : lv);
-      const ca = this.cost ?? a?.c, cb = b?.c ?? ca;
-      if (ca !== undefined && ca !== null && cb !== undefined && cb !== null) lv = Math.max(lv, this.fitting((ca + cb) * RULES.mix, RULES.trans));
+      // the outgoing scene draws once (its held frame), so B + the mix is what each frame costs
+      const cb = b?.c ?? this.cost ?? a?.c;
+      if (cb !== undefined && cb !== null) lv = Math.max(lv, this.fitting(cb * RULES.mix, RULES.trans));
       return Math.min(STEPS.length - 1, lv + this.mem.extra);
     }
     // into a scene: after its transition keep the step (no realloc); after a cut or at load, what it's known for
@@ -287,18 +289,32 @@ export class ScaleController {
   }
 }
 
-/** A max-fps cap: which rAF callbacks draw. Keeps the cadence (no drift) and lets a late frame through at once. */
+/**
+ * A max-fps cap with even pacing: it draws every n-th display refresh, so frames stay evenly spaced
+ * (a plain 60 on 144 Hz would alternate 2 and 3 refreshes: judder). n = the whole number of
+ * refreshes nearest hz / cap, one more when that would run over 1.25 x the cap: 120 Hz -> 60 fps,
+ * 144 -> 72, 165 -> 55, 240 -> 60, 90 -> 45; at most 1.1 x the cap (a 60 Hz screen) every refresh draws.
+ * Each drawn frame re-anchors on its rAF time, so nothing drifts, and a late frame shifts the phase
+ * rather than skipping ahead.
+ */
 export class FpsCap {
-  fps: MaxFps = 0;
+  fps: MaxFps = DEFAULT_RENDER.maxFps;
   private next = 0;
-  /** True: draw on this rAF callback. */
-  draw(now: number): boolean {
-    if (!this.fps) return true;
-    const period = 1000 / this.fps;
-    if (now < this.next - 2) return false; // 2 ms slack: rAF jitters
-    this.next = Math.max(this.next + period, now + period - 4);
+  /** Display refreshes per drawn frame at `hz`. */
+  every(hz: number): number {
+    if (!this.fps || hz <= this.fps * 1.1) return 1;
+    let n = Math.max(1, Math.round(hz / this.fps));
+    if (hz / n > this.fps * 1.25) n++;
+    return n;
+  }
+  /** True: draw on this rAF callback (`now`, the display's refresh `interval` in ms). */
+  draw(now: number, interval: number): boolean {
+    const n = this.every(1000 / interval);
+    if (n === 1) { this.next = 0; return true; }
+    if (now < this.next - interval / 2) return false; // half a refresh of slack: rAF times jitter
+    this.next = now + n * interval;
     return true;
   }
   /** The frame budget under the cap. */
-  budget(displayInterval: number): number { return this.fps ? Math.max(displayInterval, 1000 / this.fps) : displayInterval; }
+  budget(interval: number): number { return interval * this.every(1000 / interval); }
 }

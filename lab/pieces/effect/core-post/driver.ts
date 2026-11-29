@@ -1,6 +1,9 @@
 // Post chain: input (HDR) -> feedback trails (ping-pong) -> bloom at 1/4 res -> composite with
 // the pads' FX, view and ACES tonemap into the output (the canvas, in the show graph).
 // Trails are GPU pixel state: after a join or stutter they converge within ~1 s (accepted by spec).
+// Without trails (decay 0: almost every scene) the full-size feedback pass is skipped and the input
+// goes straight on (the composite clamps at 0 like the feedback's max did: the same pixels); without
+// bloom the 1/4-size bright + blur passes are skipped. Trails coming back start from the input.
 import { definePiece, type PadFx } from '../../../api/index.ts';
 
 /** One uniform slot per pass; the Post struct in post.wgsl is 496 bytes. */
@@ -30,13 +33,15 @@ export default definePiece({
       })));
       return p;
     };
+    // built now, not on first use: trails or bloom first turning on mid-show (a melt transition) mustn't compile then
+    for (const e of ['fs_feedback', 'fs_bright', 'fs_blur']) pipe(e, HDR);
     const samp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     const ubuf = device.createBuffer({ size: SLOT * 5, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const tex = (w: number, h: number, label: string) => device.createTexture({
       size: [Math.max(1, w), Math.max(1, h)], format: HDR, label, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     let t: { w: number; h: number; trail: [GPUTexture, GPUTexture]; bloomA: GPUTexture; bloomB: GPUTexture } | null = null;
-    let cur = 0;
+    let cur = 0, history = false;
     const free = () => { t?.trail.forEach((x) => x.destroy()); t?.bloomA.destroy(); t?.bloomB.destroy(); t = null; };
 
     return {
@@ -47,8 +52,7 @@ export default definePiece({
           const qw = Math.ceil(w / 4), qh = Math.ceil(h / 4);
           t = { w, h, trail: [tex(w, h, 'trailA'), tex(w, h, 'trailB')], bloomA: tex(qw, qh, 'bloomA'), bloomB: tex(qw, qh, 'bloomB') };
         }
-        const T = t, prev = T.trail[cur], next = T.trail[cur ^ 1];
-        cur ^= 1;
+        const T = t;
         // the pads ride on top of the scene's settings
         const p = {
           decay: Math.max(P.decay as number, fx.trails * 0.96),
@@ -87,11 +91,20 @@ export default definePiece({
           const rp = enc.beginRenderPass({ colorAttachments: [{ view: target.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
           rp.setPipeline(pipe(entry, target.format)); rp.setBindGroup(0, bg, [slot * SLOT]); rp.draw(3); rp.end();
         };
-        pass('fs_feedback', 0, next, src, prev);
-        pass('fs_bright', 1, T.bloomA, next, next);
-        pass('fs_blur', 2, T.bloomB, T.bloomA, T.bloomA);
-        pass('fs_blur', 3, T.bloomA, T.bloomB, T.bloomB);
-        pass('fs_composite', 4, out, next, T.bloomA);
+        let base = src;
+        if (p.decay > 0) {
+          const prev = history ? T.trail[cur] : src, next = T.trail[cur ^ 1];
+          cur ^= 1;
+          pass('fs_feedback', 0, next, src, prev);
+          base = next; history = true;
+        } else history = false;
+        const glow = p.bloom !== 0;
+        if (glow) {
+          pass('fs_bright', 1, T.bloomA, base, base);
+          pass('fs_blur', 2, T.bloomB, T.bloomA, T.bloomA);
+          pass('fs_blur', 3, T.bloomA, T.bloomB, T.bloomB);
+        }
+        pass('fs_composite', 4, out, base, glow ? T.bloomA : base);
       },
       dispose: () => { free(); ubuf.destroy(); },
     };

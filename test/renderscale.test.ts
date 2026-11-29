@@ -42,9 +42,12 @@ test('render sizes: DPR cap, area cap (a 4K canvas renders at 1440p), scale', ()
   assert.deepEqual(internalSize(1920, 1080, 1, AUTO_CAP_PX), [1920, 1080], 'never up');
   assert.deepEqual(internalSize(2560, 1440, 0.5), [1280, 720]);
   assert.deepEqual(internalSize(3, 3, 0.1), [1, 1]);
-  assert.deepEqual(parseSettings(null), { mode: 'auto', maxFps: 0 });
+  assert.deepEqual(parseSettings(null), { mode: 'auto', maxFps: 60 });
   assert.deepEqual(parseSettings('{"mode":"75","maxFps":30}'), { mode: '75', maxFps: 30 });
-  assert.deepEqual(parseSettings('{"mode":"13","maxFps":7}'), { mode: 'auto', maxFps: 0 });
+  assert.deepEqual(parseSettings('{"mode":"75","maxFps":0,"v":2}'), { mode: '75', maxFps: 0 }, 'uncapped, chosen');
+  assert.deepEqual(parseSettings('{"mode":"75","maxFps":0}'), { mode: '75', maxFps: 60 }, 'a save from before the default: off was the default then');
+  assert.deepEqual(parseSettings('{"mode":"13","maxFps":7}'), { mode: 'auto', maxFps: 60 });
+  assert.deepEqual(parseSettings('{"maxFps":120}'), { mode: 'auto', maxFps: 60 }, 'the old 120 choice is gone');
 });
 
 test('controller: a heavy scene drops straight to the step that fits, then holds (no oscillation)', () => {
@@ -135,27 +138,34 @@ test('controller: CPU-bound frames (GPU idle) are left alone', () => {
   assert.equal(c.scale, 1);
 });
 
-test('controller: transitions start at a scale the predicted A + B cost fits, the incoming scene keeps it', () => {
+test('controller: transitions start at a scale the predicted B + mix cost fits (A is held), the incoming scene keeps it', () => {
   const store = memStore();
-  const c = new ScaleController(store);
-  c.fullPx = 2560 * 1440;
-  // a: 6 ms at full scale, fine alone; b (known from before): 9 ms at full scale
-  store.m = { v: 1, scenes: { b: { s: 1, c: 9 / 3.6864 } }, extra: 0 };
+  // a: 6 ms at full scale, fine alone; b (known from before): 15 ms at full scale
+  store.m = { v: 1, scenes: { b: { s: 1, c: 15 / 3.6864 } }, extra: 0 };
   const c2 = new ScaleController(store);
   c2.fullPx = 2560 * 1440;
   const a = drive(c2, scene('a'), 300, pixels(6));
   assert.equal(c2.scale, 1);
-  // (6 + 9) * 1.1 = 16.5 ms at full scale > 0.85 * 16.7: the transition starts lower
+  // 15 * 1.1 = 16.5 ms at full scale > 0.85 * 16.7: the transition starts lower
   const predicted = c2.peek(trans('a', 'b'));
   assert.ok(predicted < 1 && pixels(16.5)(predicted) <= RULES.trans * T, `peek ${predicted}`);
   const tr = drive(c2, trans('a', 'b'), 120, (s) => pixels(16.5)(s), { t0: a.end });
   assert.ok(tr.scales.every((s) => s === predicted), 'the whole transition at one scale');
-  // then b alone: same scale on its first frame (no realloc), raised later
-  const b = drive(c2, scene('b'), 1, pixels(9), { t0: tr.end });
+  // then b alone: same scale on its first frame (no realloc)
+  const b = drive(c2, scene('b'), 1, pixels(15), { t0: tr.end });
   assert.equal(b.scales[0], predicted);
-  const later = drive(c2, scene('b'), 600, pixels(9), { t0: b.end });
-  assert.equal(later.scales.at(-1), 1, 'b alone fits at 100% (9 ms)');
-  void c;
+});
+
+test('controller: an expensive outgoing scene does not lower a transition into a cheap one (A is a held frame)', () => {
+  const store = memStore();
+  store.m = { v: 1, scenes: { b: { s: 1, c: 6 / 3.6864 } }, extra: 0 };
+  const c = new ScaleController(store);
+  c.fullPx = 2560 * 1440;
+  const a = drive(c, scene('a'), 300, pixels(12));
+  assert.equal(c.scale, 1, 'a alone fits (12 ms)');
+  // before the hold: (12 + 6) * 1.1 = 19.8 ms would have started lower; now 6 * 1.1 fits
+  assert.equal(c.peek(trans('a', 'b')), 1);
+  void a;
 });
 
 test('controller: a transition that had to drop makes the next ones start a step lower; clean ones forget it', () => {
@@ -198,16 +208,37 @@ test('controller: remembers each scene\'s scale; a cut to it starts there; fixed
   assert.equal(f.capPx, Infinity, 'fixed modes: every canvas pixel');
 });
 
-test('fps cap: every other vsync at 30 on 60 Hz, no drift; off draws all', () => {
+test('fps cap: 60 by default; even pacing (every n-th refresh), no drift under rAF jitter; uncapped draws all', () => {
+  /** Draw `count` refreshes at `hz` (jittered ±0.4 ms); the intervals between drawn frames. */
+  const run = (cap: FpsCap, hz: number, count: number, t0 = 0) => {
+    const iv = 1000 / hz, at: number[] = [];
+    for (let i = 0; i < count; i++) { const now = t0 + i * iv + (i % 3 ? 0.4 : -0.4); if (cap.draw(now, iv)) at.push(now); }
+    return { drawn: at.length, gaps: new Set(at.slice(1).map((x, i) => Math.round((x - at[i]) / iv))) };
+  };
   const cap = new FpsCap();
-  let drawn = 0;
-  for (let i = 0; i < 600; i++) if (cap.draw(i * T + (i % 2 ? 0.3 : -0.3))) drawn++;
-  assert.equal(drawn, 600);
-  cap.fps = 30; drawn = 0;
-  for (let i = 0; i < 600; i++) if (cap.draw(10000 + i * T + (i % 3 ? 0.4 : -0.4))) drawn++;
-  assert.ok(Math.abs(drawn - 300) <= 1, `drew ${drawn}`);
-  cap.fps = 60; drawn = 0;
-  for (let i = 0; i < 1200; i++) if (cap.draw(30000 + i * (1000 / 120))) drawn++;
-  assert.ok(Math.abs(drawn - 600) <= 1, `120 Hz display capped at 60: ${drawn}`);
+  assert.equal(cap.fps, 60);
+  let r = run(cap, 60, 600);
+  assert.equal(r.drawn, 600, '60 Hz at 60: every frame');
+  r = run(cap, 59.94, 600, 20000);
+  assert.equal(r.drawn, 600, 'a 59.94 Hz screen is not halved');
+  r = run(cap, 120, 1200, 40000);
+  assert.ok(Math.abs(r.drawn - 600) <= 1, `120 Hz -> 60: ${r.drawn}`);
+  assert.deepEqual([...r.gaps], [2], 'every 2nd refresh, no 1/3 mix');
+  r = run(cap, 144, 1440, 60000);
+  assert.deepEqual([...r.gaps], [2], '144 Hz -> 72 fps, evenly (not 60 as 2,3,2,2,3)');
+  assert.deepEqual([cap.every(144), cap.every(165), cap.every(240), cap.every(90), cap.every(75)], [2, 3, 4, 2, 1]);
   assert.equal(cap.budget(1000 / 120), 1000 / 60);
+  assert.equal(cap.budget(1000 / 60), 1000 / 60);
+  cap.fps = 30;
+  r = run(cap, 60, 600, 80000);
+  assert.ok(Math.abs(r.drawn - 300) <= 1, `30 on 60 Hz: ${r.drawn}`);
+  assert.deepEqual([...r.gaps], [2]);
+  cap.fps = 0;
+  r = run(cap, 240, 960, 90000);
+  assert.equal(r.drawn, 960, 'uncapped');
+  // a late frame (a refresh missed) shifts the phase, then the cadence holds
+  const c2 = new FpsCap(), iv = 1000 / 120, drawnAt: number[] = [];
+  for (let i = 0; i < 40; i++) { if (i === 11) continue; const now = i * iv; if (c2.draw(now, iv)) drawnAt.push(i); }
+  const gaps = drawnAt.slice(1).map((x, i) => x - drawnAt[i]);
+  assert.ok(gaps.slice(-10).every((g) => g === 2), `${gaps}`);
 });

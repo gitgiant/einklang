@@ -1,4 +1,4 @@
-import { definePiece, oklch, type Audio, type Palette } from '../../../api/index.ts';
+import { definePiece, gridSize, oklch, type Audio, type Palette } from '../../../api/index.ts';
 
 // SPH liquid tank. GPU state (not synced): particles (pos, vel), predicted positions, pressures,
 // a uniform grid (atomic counts + fixed slots per cell). Per elapsed tick, `substeps` of: predict,
@@ -80,7 +80,7 @@ export default definePiece({
         const fill = params.fill as number;
         let fresh = false;
         if (n !== N || fill !== fillNow) { alloc(n, fill); fresh = true; }
-        target(width, height);
+        target(...gridSize(width, height)); // density at half of at most 1080p's area: 4K costs what 1080p does
         let ticks = tick - lastTick;
         if (fresh || ticks < 0 || ticks > 120) { fresh = true; ticks = 1; }
         ticks = Math.min(ticks, MAX_CATCHUP);

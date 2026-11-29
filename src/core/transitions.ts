@@ -283,6 +283,8 @@ export interface Transition {
   /** Re-roll index every 1/16 beat (with uses "roll", else 0). */
   roll: number;
   seed: number; ticks: number;
+  /** The tick it started on (from the schedule: the same on every host). */
+  at: number;
   /** Smoothed bands 0..255 at the tick (with uses "bands", else null). */
   bands: number[] | null;
 }
@@ -308,10 +310,16 @@ export function transitionAt(s: SceneSched, tick: number, F: FeatureSource, sub 
   return {
     type: tr.type, kind: e.kind, from: st.prev, to: st.id, p16, p, flash16,
     roll: uses.includes('roll') ? Math.floor(dt / (tr.tpb / 16)) : 0,
-    seed: tr.seed >>> 0, ticks: tr.ticks,
+    seed: tr.seed >>> 0, ticks: tr.ticks, at: st.at,
     bands: uses.includes('bands') ? Array.from({ length: NB }, (_, b) => smooth(F, tick, b, 8)) : null,
   };
 }
+
+/**
+ * What a transition's held outgoing frame is (engine.ts: the outgoing scene draws once, at `at`):
+ * the same for every tick and sub-tick of one transition and on every host, different for another.
+ */
+export const heldKey = (t: Transition): string => `${t.type}:${t.seed}:${t.from}>${t.to}@${t.at}`;
 
 /** Sync hash during a transition: both scene states plus everything that shapes the mix. */
 export const transHash = (hFrom: number, hTo: number, t: Transition): number =>

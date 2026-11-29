@@ -71,5 +71,5 @@
     "vendor": "agy",
     "model": "gemini-4-neon-medium"
   },
-  "changelog": [{ "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "release(): frees its frame-sized textures / sim buffers when the engine evicts the scene (re-allocated fresh on the next frame)" }]
+  "changelog": [{ "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "release(): frees its frame-sized textures / sim buffers when the engine evicts the scene (re-allocated fresh on the next frame)" }, { "date": "2026-11-29", "by": "claude/claude-opus-5-5", "note": "trail ping-pong at most 1080p's area (lab/api gridSize), sampled up by the composite: 4K costs what 1080p does; unchanged at or under 1080p" }]
 }

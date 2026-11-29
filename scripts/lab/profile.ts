@@ -88,13 +88,13 @@ export function slowFirst(r: ProfileReport, ids: string[], ms = FIRST_WARN_MS): 
 }
 const ms0 = (v: number) => v.toFixed(1);
 
-export interface ProfileReport { adapter: string; res: string; timestamps: boolean; host?: boolean; cold: SwitchStat[]; scenes: SwitchStat[]; transitions: SwitchStat[]; acts?: SwitchStat[]; skipped: string[] }
+export interface ProfileReport { adapter: string; res: string; timestamps: boolean; host?: boolean; live?: boolean; cold: SwitchStat[]; scenes: SwitchStat[]; transitions: SwitchStat[]; acts?: SwitchStat[]; skipped: string[] }
 
 /**
  * Run the profile in `lab` (a page of its own: it reloads it for the cold start). `quick` (no GPU):
  * the cold and warm switch and two transitions only.
  */
-export async function profileShow(lab: Lab, o: { scenes: string[]; acts?: { scene: string; sections: string[] }[]; transitions: string[]; from: string; to: string; fixture?: string; quick?: boolean; res: string; log: (s: string) => void; host?: boolean; first?: string[] }): Promise<ProfileReport> {
+export async function profileShow(lab: Lab, o: { scenes: string[]; acts?: { scene: string; sections: string[] }[]; transitions: string[]; from: string; to: string; fixture?: string; quick?: boolean; res: string; log: (s: string) => void; host?: boolean; live?: boolean; first?: string[] }): Promise<ProfileReport> {
   // `first` (the gate: the changed scenes) are profiled before the rest, while the page is fresh: a scene's
   // textures stay allocated after it showed, so rows late in a long profile also measure that build-up
   await lab.reload();
@@ -103,7 +103,7 @@ export async function profileShow(lab: Lab, o: { scenes: string[]; acts?: { scen
   const skipped: string[] = [];
   /** One profiled switch; a row that can't run (a scene the page skipped, say) is logged and left out. */
   const one = async (label: string, x: Omit<ProfileOpts, 'fixture' | 'start'>): Promise<SwitchStat[]> => {
-    const r = await lab.profile({ ...x, fixture, start: tick, sub: 128, ...(o.host ? { host: true } : {}) });
+    const r = await lab.profile({ ...x, fixture, start: tick, sub: 128, ...(o.host ? { host: true } : {}), ...(o.live ? { live: true } : {}) });
     tick += x.before + x.ticks + x.after + 1;
     if (!r.ok) { o.log(`profile ${label}: ${r.error}`); skipped.push(`${label}: ${r.error}`); return []; }
     timestamps = r.timestamps;
@@ -137,14 +137,14 @@ export async function profileShow(lab: Lab, o: { scenes: string[]; acts?: { scen
     transitions.push(...await one(t, { from: o.from, to: o.to, trans: t, before: 20, ticks: 4 * beat, after: 5 }));
   }
   for (const a of (o.acts ?? []).filter((x) => !done.has(x.scene))) await actsOf(a);
-  return { adapter: lab.adapter, res: o.res, timestamps, ...(o.host ? { host: true } : {}), cold, scenes, transitions, acts, skipped };
+  return { adapter: lab.adapter, res: o.res, timestamps, ...(o.host ? { host: true } : {}), ...(o.live ? { live: true } : {}), cold, scenes, transitions, acts, skipped };
 }
 
 export function profileMd(r: ProfileReport): string[] {
   return [
     '## Switch profile', '',
-    `${r.adapter}, ${r.res}${r.host ? ', host mode (warm-up ahead of each switch, 4 scenes keep their textures)' : ''}; frames timed one by one (encode + submit + GPU done), ms. GPU per section from timestamp queries: ${r.timestamps ? 'yes' : 'not available here'}.`,
-    'Sections: a = outgoing scene, b = incoming scene, mix = core-transition, post = core-post (+ canvas).', '',
+    `${r.adapter}, ${r.res}${r.host ? ', host mode (warm-up ahead of each switch, 4 scenes keep their textures)' : ''}${r.live ? ', outgoing scene live every frame (--live-a: no held frame)' : ''}; frames timed one by one (encode + submit + GPU done), ms. GPU per section from timestamp queries: ${r.timestamps ? 'yes' : 'not available here'}.`,
+    'Sections: a = outgoing scene (drawn once, on the first frame, unless --live-a), b = incoming scene, mix = core-transition, post = core-post (+ canvas).', '',
     '### First switch', '', ...statTable(r.cold), '',
     ...(r.scenes.length ? ['### Into each scene (its first time on screen, core-blend 4 beats)', '', ...statTable(r.scenes), ''] : []),
     '### Each transition (radial → tunnel, 4 beats, warm)', '', ...statTable(r.transitions), '',

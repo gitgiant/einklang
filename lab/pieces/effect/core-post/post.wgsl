@@ -42,12 +42,13 @@ struct Post {
 }
 
 @fragment fn fs_bright(in: VOut) -> @location(0) vec4f {
-  // 4 bilinear taps = 4x4 box downsample
+  // 4 bilinear taps = 4x4 box downsample (each clamped at 0: the input may skip the feedback's max)
   let o = P.texel;
-  var c = textureSampleLevel(texA, samp, in.uv + vec2f(-o.x, -o.y), 0.0).rgb;
-  c += textureSampleLevel(texA, samp, in.uv + vec2f(o.x, -o.y), 0.0).rgb;
-  c += textureSampleLevel(texA, samp, in.uv + vec2f(-o.x, o.y), 0.0).rgb;
-  c += textureSampleLevel(texA, samp, in.uv + vec2f(o.x, o.y), 0.0).rgb;
+  let z = vec3f(0.0);
+  var c = max(textureSampleLevel(texA, samp, in.uv + vec2f(-o.x, -o.y), 0.0).rgb, z);
+  c += max(textureSampleLevel(texA, samp, in.uv + vec2f(o.x, -o.y), 0.0).rgb, z);
+  c += max(textureSampleLevel(texA, samp, in.uv + vec2f(-o.x, o.y), 0.0).rgb, z);
+  c += max(textureSampleLevel(texA, samp, in.uv + vec2f(o.x, o.y), 0.0).rgb, z);
   c *= 0.25;
   let l = max(c.r, max(c.g, c.b));
   return vec4f(c * smoothstep(P.threshold, P.threshold + 0.5, l), 1.0);
@@ -121,6 +122,8 @@ fn hash11(x: f32) -> f32 { return fract(sin(x * 127.1 + 311.7) * 43758.5453); }
   } else {
     base = textureSampleLevel(texA, samp, uv, 0.0).rgb;
   }
+  // what the feedback pass's max did; without trails the scene comes here directly
+  base = max(base, vec3f(0.0));
   let glow = textureSampleLevel(texB, samp, uv, 0.0).rgb;
   var c = (base + glow * P.bloom + add) * P.exposure;
   c = aces(c);
