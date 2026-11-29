@@ -18,10 +18,11 @@
 //                                  each one is also judged on its own frames
 //                                  then (GPU only, skip with --no-profile) the switch profile below, into the log and gate.md:
 //                                  the changed scenes first, warning when one's first frame on screen is over 30 ms
-//   profile [--quick] [--res 1920x1080] [--host-mode]   switch profile (scripts/lab/profile.ts): frame ms p50/p95/max over a scene
+//   profile [--quick] [--res 1920x1080] [--host-mode] [--live-a]   switch profile (scripts/lab/profile.ts): frame ms p50/p95/max over a scene
 //                                  switch, the first-frame hitch, GPU ms per pass section (timestamp queries), and every
 //                                  section change of the scenes with sections; --host-mode: the engine as the pages
-//                                  run it (warm-up ahead of each switch, only 4 scenes keep their textures);
+//                                  run it (warm-up ahead of each switch, only 4 scenes keep their textures); --live-a: the
+//                                  outgoing scene drawn every transition frame (no held frame, as before 2026-11-29);
 //                                  lab/out/profile.md + profile.json
 //   new <kind> <vendor-slug> [--driver]   scaffold a piece (auto-shader unless --driver)
 //   new transition <vendor-slug>   scaffold lab/transitions/<id>/ (transition.json + mix.wgsl)
@@ -80,7 +81,7 @@ const OUT = resolve(LAB, 'out');
 const argv = process.argv.slice(2);
 const flag = (n: string) => argv.includes(`--${n}`);
 const opt = (n: string, d: string) => { const i = argv.indexOf(`--${n}`); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
-const positional = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--') && !['--cpu', '--all', '--driver', '--no-video', '--no-compile', '--no-profile', '--quick'].includes(argv[i - 1])));
+const positional = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--') && !['--cpu', '--all', '--driver', '--no-video', '--no-compile', '--no-profile', '--quick', '--host-mode', '--live-a'].includes(argv[i - 1])));
 const say = (s: string) => process.stdout.write(s + '\n');
 /** Ticks start here so modulators have history to look back at. */
 const START = 600;
@@ -206,12 +207,12 @@ async function checkTransition(lab: Lab, id: string, fixtures: string[], seconds
  * The switch profile in a browser of its own (cold: no shader cache); markdown lines, also in lab/out/profile.md.
  * `first`: scenes profiled first, on the fresh page; `warn` gets a line for each of them whose first frame is slow.
  */
-async function runProfile(w: number, h: number, transitions: string[], all: SceneGraph[], o: { cpu: boolean; quick: boolean; gpuOnly?: boolean; host?: boolean; first?: string[]; warn?: string[] }): Promise<string[]> {
+async function runProfile(w: number, h: number, transitions: string[], all: SceneGraph[], o: { cpu: boolean; quick: boolean; gpuOnly?: boolean; host?: boolean; live?: boolean; first?: string[]; warn?: string[] }): Promise<string[]> {
   const scenes = all.map((s) => s.id), acts = all.filter((s) => s.sections || s.evolve).map((s) => ({ scene: s.id, sections: sectionIds(s) }));
   const lab = await openLab({ width: w, height: h, cpu: o.cpu, cold: true, log: say });
   try {
     if (lab.cpu && o.gpuOnly) return ['## Switch profile', '', 'skipped: no GPU here', ''];
-    const r = await profileShow(lab, { scenes, acts, transitions, from: TRANS_FROM, to: TRANS_TO, res: `${w}x${h}`, quick: o.quick || lab.cpu, log: say, host: o.host, first: o.first });
+    const r = await profileShow(lab, { scenes, acts, transitions, from: TRANS_FROM, to: TRANS_TO, res: `${w}x${h}`, quick: o.quick || lab.cpu, log: say, host: o.host, live: o.live, first: o.first });
     const warn = o.first ? slowFirst(r, o.first) : [];
     o.warn?.push(...warn);
     const md = [...(warn.length ? [`## First-frame warnings (over ${FIRST_WARN_MS} ms)`, '', ...warn.map((x) => `- ${x}`), ''] : []), ...profileMd(r)];
@@ -404,7 +405,7 @@ async function main() {
   if (cmd === 'profile') {
     const v = await validate();
     const [w, h] = opt('res', '1920x1080').split('x').map(Number);
-    const md = await runProfile(w, h, v.transitions, v.scenes, { cpu: flag('cpu'), quick: flag('quick'), host: flag('host-mode') });
+    const md = await runProfile(w, h, v.transitions, v.scenes, { cpu: flag('cpu'), quick: flag('quick'), host: flag('host-mode'), live: flag('live-a') });
     for (const l of md) say(l);
     return;
   }

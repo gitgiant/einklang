@@ -11,7 +11,7 @@ import type { PerfView } from './perfpanel.ts';
 import type { PerfReport } from '../core/perf.ts';
 import { setRenderLimit } from './media.ts';
 import {
-  DROP_AT, FpsCap, MAX_DPR, MAX_FPS, SCALE_MODES, ScaleController, parseSettings,
+  DROP_AT, FpsCap, MAX_DPR, MAX_FPS, SCALE_MODES, SETTINGS_V, ScaleController, parseSettings,
   type MaxFps, type RenderSettings, type ScaleMemory, type ScaleMode, type ScaleView,
 } from './renderscale.ts';
 
@@ -58,6 +58,7 @@ export class HostRender {
   private perf: PerfView | null;
   private last = 0;
   private lastDt = 0;
+  private lastRaf = 0;
   private settings: RenderSettings;
 
   constructor(gpu: Gpu, engines: Engine[], o: HostRenderOpts = {}) {
@@ -80,7 +81,7 @@ export class HostRender {
       const e = engines[0];
       return { adapter: gpu.adapterInfo, hz: this.refresh.hz, dpr: devicePixelRatio || 1, canvas: e.canvasSize, size: e.size, scale: e.drawnScale, mode: this.settings.mode };
     }) : null;
-    document.addEventListener('visibilitychange', () => { this.last = 0; this.reporter?.gap(); });
+    document.addEventListener('visibilitychange', () => { this.last = 0; this.lastRaf = 0; this.reporter?.gap(); });
     // a shared tab / screen decodes no larger than the (capped) canvas
     setRenderLimit(() => { const [w, h] = engines[0].canvasSize; return w ? [w, h] : null; });
     this.menu();
@@ -89,8 +90,13 @@ export class HostRender {
   /** The frame budget: the display's interval, or the fps cap's. */
   get budget(): number { return this.cap.budget(this.refresh.interval); }
 
-  /** rAF: false = skip this callback (the max-fps cap). */
-  draw(now: number): boolean { return this.cap.draw(now); }
+  /** Every rAF callback: false = skip it (the max-fps cap). Measures the refresh rate from all of them. */
+  draw(now: number): boolean {
+    const dt = this.lastRaf ? now - this.lastRaf : 0;
+    this.lastRaf = now;
+    if (dt > 0 && dt < 5000) this.refresh.add(dt);
+    return this.cap.draw(now, this.refresh.interval);
+  }
 
   /** Before drawing: maybe GPU-time this frame; warm-ups only run while frames hold the budget. */
   before(now: number): void {
@@ -103,7 +109,6 @@ export class HostRender {
   after(now: number, shown: Shown): void {
     const dt = this.last ? now - this.last : 0;
     this.last = now; this.lastDt = dt;
-    if (dt > 0 && dt < 5000) this.refresh.add(dt);
     this.ctl.frame(dt, this.budget, now);
     this.reporter?.frame(now, shown, this.engines[0].drawnScale, this.budget);
     this.sampler.after(this.engines[0], shown, (ms, scale, tag) => {
@@ -117,7 +122,8 @@ export class HostRender {
   /** HUD line: sizes, scale and why, the warm-up. */
   line(): string {
     const e = this.engines[0], [w, h] = e.size, [cw, ch] = e.canvasSize;
-    const fps = this.settings.maxFps ? `  ·  max ${this.settings.maxFps} fps` : '';
+    const hz = this.refresh.hz, n = this.cap.every(hz), f = this.settings.maxFps;
+    const fps = f ? `  ·  max ${f} fps: ${n > 1 ? `${Math.round(hz / n)} (${hz} Hz / ${n})` : `every frame (${hz} Hz)`}` : `  ·  uncapped (${hz} Hz)`;
     return `${this.ctl.line(w, h)} of canvas ${cw}x${ch} (dpr ${devicePixelRatio || 1}${(devicePixelRatio || 1) > MAX_DPR ? ` capped ${MAX_DPR}` : ''})${fps}  ·  ${e.warmOn ? e.warmLine() : 'warm-up off'}`;
   }
 
@@ -127,7 +133,7 @@ export class HostRender {
   }
   set(p: Partial<RenderSettings>): void {
     this.settings = { ...this.settings, ...p };
-    ls.set(SETTINGS_KEY, JSON.stringify(this.settings));
+    ls.set(SETTINGS_KEY, JSON.stringify({ ...this.settings, v: SETTINGS_V }));
     this.apply();
   }
 
@@ -144,11 +150,11 @@ export class HostRender {
     scale.onchange = () => { this.set({ mode: scale.value as ScaleMode }); scale.blur(); };
     const fps = document.createElement('select');
     fps.id = 'maxFps';
-    for (const f of MAX_FPS) fps.add(new Option(f ? `${f}` : 'off', String(f)));
+    for (const f of MAX_FPS) fps.add(new Option(f === 60 ? '60 (default)' : f ? `${f}` : 'uncapped', String(f)));
     fps.value = String(this.settings.maxFps);
     fps.onchange = () => { this.set({ maxFps: +fps.value as MaxFps }); fps.blur(); };
     const note = document.createElement('p'); note.className = 'dim';
-    note.textContent = `render scale is this device's only (never synced). Auto renders at most 2560x1440 (a 4K screen is upscaled), devicePixelRatio capped at ${MAX_DPR}, and steps down to 50% when frames miss the display (${DROP_AT}x its interval), back up with headroom; each scene's last good scale is remembered here.`;
+    note.textContent = `render scale is this device's only (never synced). Auto renders at most 2560x1440 (a 4K screen is upscaled), devicePixelRatio capped at ${MAX_DPR}, and steps down to 50% when frames miss the display (${DROP_AT}x its interval), back up with headroom; each scene's last good scale is remembered here. Max fps draws every n-th refresh so frames stay evenly spaced (144 Hz at 60: 72 fps); a 60 Hz screen draws every frame.`;
     this.el.append(field('render scale', scale), field('max fps', fps), note);
   }
 }

@@ -5,13 +5,13 @@ import type { SceneGraph } from '../core/graph/types.ts';
 import { instantiate, type Budget } from './graph/runner.ts';
 import { REGISTRY } from './graph/registry.ts';
 import type { FeatureSource } from '../core/features.ts';
-import { hashState } from '../core/scene.ts';
+import { hashState, type SceneState } from '../core/scene.ts';
 import { baseCtx, noHelpers } from '../core/graph/eval.ts';
 import { hex8 } from '../core/math.ts';
 import { NO_FX, type Fx } from '../core/fx.ts';
 import { mixPost, type PostParams } from '../core/post.ts';
 import { FLOW_N_DEFAULT, sceneAt, type SceneSched } from '../core/protocol.ts';
-import { transEntry, transHash, transitionAt, type Transition } from '../core/transitions.ts';
+import { heldKey, transEntry, transHash, transitionAt, type Transition } from '../core/transitions.ts';
 import type { FrameProfiler } from './gpu/profile.ts';
 import { canvasSize, internalSize, type ScaleView } from './renderscale.ts';
 
@@ -33,6 +33,9 @@ export interface Sizing {
   /** The scale `v` would get, without committing: sizes a pending switch's targets ahead. */
   peek?(v: ScaleView): number;
 }
+
+/** A size's scene target and the transition's two inputs; `held` = which transition's outgoing frame `pair[0]` holds. */
+interface Targets { scene: GPUTexture; pair: [GPUTexture, GPUTexture]; held: string | null }
 
 /** A piece run directly by the show graph (transition, post), outside any scene. */
 function showNode(device: GPUDevice, id: string, budget: Budget): GpuInstance {
@@ -75,6 +78,13 @@ export class Engine {
    * then its targets are allocated at the size it will show at.
    */
   warmOn = false;
+  /**
+   * During a transition the outgoing scene draws once, at the transition's first tick, and the mix
+   * reads that held frame for the rest of it (only the incoming scene and the mix run per frame).
+   * The tick comes from the schedule, so every host holds the same state, however its frames fall;
+   * the hash is unchanged (it still covers the outgoing scene's state at each tick). Off: both live.
+   */
+  holdOutgoing = true;
   warm: string | null = null;
   /** Nodes per frame the warm-up may run while no switch is pending (0: no headroom, skip). */
   warmBudget = 1;
@@ -89,9 +99,10 @@ export class Engine {
   readonly cold = new Map<string, number>();
   private gpu: Gpu;
   private canvas: HTMLCanvasElement;
-  private targets = new Map<string, { scene: GPUTexture; pair: [GPUTexture, GPUTexture] }>();
-  private cur: { scene: GPUTexture; pair: [GPUTexture, GPUTexture] } | null = null;
+  private targets = new Map<string, Targets>();
+  private cur: Targets | null = null;
   private warmTex: GPUTexture | null = null;
+  private lastSt = -Infinity;
   private lastUsed = new Map<GraphScene, number>();
   private nextSweep = 0;
 
@@ -136,11 +147,11 @@ export class Engine {
     return this.gpu.device.createTexture({ size: [w, h], format: HDR, label, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
   }
   /** The scene target and the transition's two inputs, all made together so a switch never allocates (a few sizes kept). */
-  private targetsFor(w: number, h: number): { scene: GPUTexture; pair: [GPUTexture, GPUTexture] } {
+  private targetsFor(w: number, h: number): Targets {
     const k = `${w}x${h}`;
     let t = this.targets.get(k);
     if (t) this.targets.delete(k);
-    else t = { scene: this.hdr(w, h, 'scene'), pair: [this.hdr(w, h, 'transFrom'), this.hdr(w, h, 'transTo')] };
+    else t = { scene: this.hdr(w, h, 'scene'), pair: [this.hdr(w, h, 'transFrom'), this.hdr(w, h, 'transTo')], held: null };
     this.targets.set(k, t);
     for (const [old, x] of this.targets) {
       if (this.targets.size <= TARGET_SIZES) break;
@@ -173,6 +184,9 @@ export class Engine {
     const d = this.gpu.device, enc = d.createCommandEncoder(), pr = this.profiler;
     pr?.begin(enc);
     const T = (this.cur = this.targetsFor(w, h)), target = T.scene;
+    // time went back (the lab's runs, a looping file, a rewind): no held frame is current
+    if (st < this.lastSt) for (const x of this.targets.values()) x.held = null;
+    this.lastSt = st;
     const now = performance.now(), used = (x: GraphScene) => this.lastUsed.set(x, now);
     // a switch is coming: the incoming scene allocates its targets now (at the size it will show at) rather than on its first frame
     const pending = sched && sched.at > st ? this.byId(sched.id) : null;
@@ -197,8 +211,17 @@ export class Engine {
       pr?.section('a');
       const from = this.byId(tr.from), to = this.byId(tr.to), [ta, tb] = T.pair;
       used(from); used(to);
-      const sa = states(from);
-      from.encode(enc, ta, sa.draw, st, F, sub, fx);
+      let ha: SceneState;
+      if (this.holdOutgoing) {
+        // the outgoing frame at the transition's first tick, drawn once per size (a scale change redraws it)
+        const key = heldKey(tr);
+        if (T.held !== key) { from.encode(enc, ta, from.def.state(tr.at, F), tr.at, F, 0, fx); T.held = key; }
+        ha = from.def.state(st, F);
+      } else {
+        const sa = states(from);
+        from.encode(enc, ta, sa.draw, st, F, sub, fx);
+        ha = sa.hash;
+      }
       pr?.section('b');
       const sb = states(to);
       to.encode(enc, tb, sb.draw, st, F, sub, fx);
@@ -208,7 +231,7 @@ export class Engine {
       // "trails" (melt): post decay pushed up around the midpoint so the old scene smears into the new
       const trails = transEntry(tr.type)?.trails;
       if (trails) b = { ...b, decay: Math.max(b.decay, trails * Math.min(1, 6.4 * tr.p * (1 - tr.p))) };
-      hash = transHash(hashState(sa.hash), hashState(sb.hash), sub ? transitionAt(sched!, st, F)! : tr);
+      hash = transHash(hashState(ha), hashState(sb.hash), sub ? transitionAt(sched!, st, F)! : tr);
     }
     pr?.section('post');
     node(this.post, tick, 0, { ...b, view: this.view }, { in: target }, this.ctx.getCurrentTexture());

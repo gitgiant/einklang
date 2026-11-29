@@ -5,7 +5,7 @@ import type { WsConn } from '../src/server/ws.ts';
 import { FPS, K_ONSET, STRIDE } from '../src/core/constants.ts';
 import { INPUT_DELAY, sceneAt, type RoomState, type SceneSched, type ServerMsg, type TransType } from '../src/core/protocol.ts';
 import '../src/server/transitions.ts';
-import { ONE, pickRandom, progress, transIds, transitionAt } from '../src/core/transitions.ts';
+import { ONE, heldKey, pickRandom, progress, transIds, transitionAt } from '../src/core/transitions.ts';
 import { demoSource } from '../src/core/demo.ts';
 import { silence, type FeatureSource } from '../src/core/features.ts';
 
@@ -169,4 +169,16 @@ test('glitch re-rolls bands every 1/16 beat; seeded params come through', () => 
   const f = sched('core-flash', 112), peak = Array.from({ length: 112 }, (_, i) => transitionAt(f, 1000 + i, silence)!);
   const top = peak.reduce((a, b) => (b.flash16 > a.flash16 ? b : a));
   assert.ok(Math.abs(top.p - 0.25) < 0.05, `flash peaks near p = 0.25 (${top.p})`);
+});
+
+test('held outgoing frame: one key and start tick for every tick and sub-tick of a transition, another for the next', () => {
+  const F = demoSource(), s = sched('core-blend', 112);
+  const keys = new Set<string>(), ats = new Set<number>();
+  for (let i = 0; i < 112; i++) for (const sub of [0, 77, 255]) { const t = transitionAt(s, 1000 + i, F, sub)!; keys.add(heldKey(t)); ats.add(t.at); }
+  assert.deepEqual([...ats], [1000], 'drawn at the schedule\'s start tick, whatever tick a host first draws');
+  assert.equal(keys.size, 1);
+  // the next switch (a later one, or another effect / seed at the same tick) holds a frame of its own
+  const later: SceneSched = { id: 'c', prev: 'b', at: 1200, trans: { type: 'core-blend', ticks: 112, seed: 5, tpb: 28 }, earlier: [s] };
+  assert.notEqual(heldKey(transitionAt(later, 1210, F)!), [...keys][0]);
+  assert.notEqual(heldKey(transitionAt(sched('core-iris', 112), 1010, F)!), [...keys][0]);
 });

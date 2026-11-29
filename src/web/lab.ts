@@ -69,6 +69,8 @@ export interface ProfileOpts {
    * the last 4 scenes' frame-sized textures. Stays on for the rest of the page once set.
    */
   host?: boolean;
+  /** The outgoing scene drawn live every transition frame (as before the hold, engine.holdOutgoing), to compare. */
+  live?: boolean;
 }
 export interface ProfileFrame {
   /** Ticks from the switch (negative: before it). */
@@ -302,6 +304,7 @@ async function main() {
       }
       if (o.host) { engine.warmOn = true; engine.keepScenes = 4; engine.releaseAfter = 30000; }
       engine.warm = o.host ? o.to : null;
+      engine.holdOutgoing = !o.live;
       await d.queue.onSubmittedWorkDone();
       engine.profiler = prof;
       try {
