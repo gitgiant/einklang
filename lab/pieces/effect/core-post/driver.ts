@@ -33,6 +33,8 @@ export default definePiece({
       })));
       return p;
     };
+    // built now, not on first use: trails or bloom first turning on mid-show (a melt transition) mustn't compile then
+    for (const e of ['fs_feedback', 'fs_bright', 'fs_blur']) pipe(e, HDR);
     const samp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     const ubuf = device.createBuffer({ size: SLOT * 5, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const tex = (w: number, h: number, label: string) => device.createTexture({
