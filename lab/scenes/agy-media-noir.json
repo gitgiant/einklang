@@ -1,0 +1,113 @@
+{
+  "format": 1,
+  "id": "agy-media-noir",
+  "name": "Media: Ink Noir",
+  "version": 1,
+  "author": { "vendor": "agy", "model": "gemini-4-neon-high" },
+  "status": "live",
+  "created": "2026-11-28",
+  "tags": ["media", "cel", "noir", "ink", "rain", "monochrome", "film"],
+  "nodes": [
+    { "id": "bass", "piece": "core-follow", "params": { "lo": 0, "hi": 2, "window": 5, "gain": 1.75 } },
+    { "id": "mid", "piece": "core-follow", "params": { "lo": 4, "hi": 9, "window": 5, "gain": 1.7 } },
+    { "id": "hi", "piece": "core-follow", "params": { "lo": 10, "hi": 15, "window": 4, "gain": 1.85 } },
+    { "id": "env", "piece": "core-envelope", "params": { "source": 0, "attack": 0.005, "decay": 0.26, "sustain": 0, "curve": 1.7 } },
+    { "id": "lfo", "piece": "core-lfo", "params": { "beats": 16, "shape": 0 } },
+    {
+      "id": "media",
+      "piece": "core-media",
+      "params": { "beat_zoom": 0.36, "pulse": 0.38, "drift": 0.35, "contrast": 1.22, "saturation": 1.28, "edge_width": 2.2 }
+    },
+    {
+      "id": "noir",
+      "piece": "agy-cel-noir",
+      "params": {
+        "bands": 2,
+        "threshold": 0.43,
+        "ink": 1.18,
+        "spot_color": "#e81024",
+        "spot_mix": 0.92,
+        "spot_pulse": 0.95,
+        "blinds": 0.84,
+        "blinds_angle": 0.24,
+        "rain": 0.82,
+        "hatch": 0.56,
+        "grain": 0.42
+      },
+      "bind": {
+        "spot_pulse": { "from": "bass.out", "range": [0.32, 1.95] },
+        "blinds": { "from": "bass.out", "range": [0.52, 1.28] },
+        "ink": { "from": "env.out", "range": [0.95, 1.78] },
+        "rain": { "from": "hi.out", "range": [0.42, 1.32] },
+        "threshold": { "from": "mid.out", "range": [0.48, 0.34] },
+        "blinds_angle": { "from": "lfo.out", "range": [0.12, 0.36] }
+      }
+    }
+  ],
+  "edges": [
+    { "from": "media.out", "to": "noir.in" },
+    { "from": "media.luma", "to": "noir.luma" },
+    { "from": "media.edges", "to": "noir.edges" }
+  ],
+  "out": "noir.out",
+  "post": { "bloom": 0.34, "threshold": 0.86 },
+  "sections": {
+    "on": "phrase",
+    "transition": "agy-ink",
+    "beats": 2,
+    "variants": [
+      {
+        "id": "drop",
+        "when": { "section": "drop" },
+        "transition": "agy-film-burn",
+        "beats": 1,
+        "params": {
+          "media": { "beat_zoom": 0.48, "pulse": 0.46, "contrast": 1.32, "edge_width": 2.6 },
+          "noir": {
+            "bands": 2,
+            "spot_color": "#ff0c22",
+            "spot_mix": 1.12,
+            "hatch": 0.68,
+            "grain": 0.46
+          }
+        },
+        "bind": {
+          "noir": {
+            "spot_pulse": { "from": "bass.out", "range": [0.45, 2.0] },
+            "blinds": { "from": "bass.out", "range": [0.68, 1.45] },
+            "ink": { "from": "env.out", "range": [1.12, 2.05] },
+            "rain": { "from": "hi.out", "range": [0.65, 1.48] },
+            "threshold": { "from": "mid.out", "range": [0.46, 0.30] }
+          }
+        },
+        "post": { "bloom": 0.42, "threshold": 0.80 }
+      },
+      {
+        "id": "breakdown",
+        "when": { "section": "breakdown" },
+        "transition": "agy-ink",
+        "beats": 2,
+        "params": {
+          "media": { "beat_zoom": 0.24, "pulse": 0.28, "drift": 0.42, "contrast": 1.15, "edge_width": 2.0 },
+          "noir": {
+            "bands": 3,
+            "spot_color": "#f29b18",
+            "spot_mix": 0.86,
+            "hatch": 0.86,
+            "grain": 0.54
+          }
+        },
+        "bind": {
+          "noir": {
+            "spot_pulse": { "from": "bass.out", "range": [0.28, 1.65] },
+            "blinds": { "from": "bass.out", "range": [0.58, 1.15] },
+            "ink": { "from": "env.out", "range": [0.88, 1.52] },
+            "rain": { "from": "hi.out", "range": [0.25, 0.82] },
+            "blinds_angle": { "from": "lfo.out", "range": [-0.36, -0.14] }
+          }
+        },
+        "post": { "bloom": 0.30, "threshold": 0.88 }
+      }
+    ]
+  }
+}
