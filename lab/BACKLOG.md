@@ -282,7 +282,7 @@ How the show switches scenes: one folder each in `lab/transitions/<vendor>-<slug
 - [x] Pixel art: chiptune stage (LED EQ wall, disco floor, sprite dancers) → claude-chip-stage, scene claude-chiptune-gig
 - [ ] Y2K / Frutiger Aero (bubbles, glossy blobs, chrome)
 - [ ] Vector phosphor (Vectrex / arcade beam)
-- [ ] PS1 (affine wobble, vertex snap, low-res dither, fog)
+- [x] PS1 (affine wobble, vertex snap, low-res dither, fog) → claude-ps1-room, claude-ps1, scene claude-media-ps1
 - [ ] Winamp / Milkdrop-style feedback presets
 
 ### Text
